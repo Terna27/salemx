@@ -1,3 +1,4 @@
+import DeliverySettings from './DeliverySettings';
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import AdminNav from '../../../components/admin/AdminNav';
@@ -80,6 +81,7 @@ export default function AdminAdsOverviewPage() {
 
       <AdminNav />
       <AdminAdsNav />
+      {token && <DeliverySettings key={token} token={token} />}
 
       <section className="section">
         {isLoading && (

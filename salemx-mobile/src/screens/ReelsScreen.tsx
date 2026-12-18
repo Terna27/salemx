@@ -40,6 +40,7 @@ import { usePlayback } from "../context/PlaybackContext";
 import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
 import type { RootStackParamList } from "../navigation/types";
 import type { ReelFeedItem } from "../types/reel";
+import { usePremium } from "../context/PremiumContext";
 import { fetchAdDelivery } from "../api/ads";
 import type { AdDeliveryItem } from "../types/ads";
 import { colors } from "../theme";
@@ -137,6 +138,12 @@ function interleaveAdsIntoFeed(
 }
 
 export function ReelsScreen() {
+  const {active} = usePremium();
+  const {user} = useAuth();
+  return <ReelsFeed key={String(user?.id)+String(active)} adFree={active} />;
+}
+
+function ReelsFeed({adFree}: {adFree:boolean}) {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
@@ -280,7 +287,7 @@ export function ReelsScreen() {
           limit: 10,
           feed: feedMode,
         }),
-        fetchAdDelivery("reels_feed_video", 2, []),
+        adFree ? Promise.resolve([]) : fetchAdDelivery("reels_feed_video", 2, []),
       ]);
 
       const organicItems =
@@ -312,7 +319,7 @@ export function ReelsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [feedMode]);
+  }, [adFree, feedMode]);
 
   useEffect(() => {
     void loadInitial();
@@ -332,7 +339,7 @@ export function ReelsScreen() {
           cursor: nextCursor,
           feed: feedMode,
         }),
-        fetchAdDelivery("reels_feed_video", 1, Array.from(seenAdCampaignIDs.current)),
+        adFree ? Promise.resolve([]) : fetchAdDelivery("reels_feed_video", 1, Array.from(seenAdCampaignIDs.current)),
       ]);
 
       setItems((current) => {
@@ -378,7 +385,7 @@ export function ReelsScreen() {
     } finally {
       setLoadingMore(false);
     }
-  }, [feedMode, hasMore, loading, loadingMore, nextCursor]);
+  }, [adFree, feedMode, hasMore, loading, loadingMore, nextCursor]);
 
   const switchFeed = useCallback(
     (nextFeed: ReelFeedMode) => {
@@ -940,6 +947,7 @@ export function ReelsScreen() {
 
   const handleOrganicRepeatedPlayTrigger = useCallback(
     async (reelID: number) => {
+      if (adFree) return;
       const currentItem = itemsRef.current[activeIndex];
       if (!currentItem || currentItem.reel.id !== reelID || currentItem.is_sponsored) {
         return;
@@ -972,7 +980,7 @@ export function ReelsScreen() {
         // Fallback: keep organic playback running normally
       }
     },
-    [activeIndex],
+    [adFree, activeIndex],
   );
 
   const handleDismissRepeatedPlayAd = useCallback(() => {

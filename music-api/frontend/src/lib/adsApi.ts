@@ -290,6 +290,7 @@ export async function fetchAdDelivery(
   placement: string,
   limit: number = 5,
   excludeIds?: string[],
+  token?: string | null,
 ): Promise<AdDeliveryResponse> {
   const params = new URLSearchParams();
   params.set('placement', placement);
@@ -301,6 +302,7 @@ export async function fetchAdDelivery(
   }
 
   return request<AdDeliveryResponse>(`/ads/delivery?${params.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     method: 'GET',
   });
 }

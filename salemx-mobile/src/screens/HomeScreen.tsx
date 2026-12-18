@@ -1112,7 +1112,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           />
         ) : null}
 
-        <MusicFeedAdBanner ad={adBanner} />
+        {!premiumActive && <MusicFeedAdBanner ad={adBanner} />}
 
         {/* D. POPULAR ARTISTS SECTION */}
         {discovery.popular_artists.length > 0 ? (

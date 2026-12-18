@@ -548,7 +548,17 @@ export function ReelCard({
       return;
     }
 
-    const timer = setTimeout(() => {
+    if (manuallyPaused || appState !== "active") return;
+    let started = 0;
+    const timer = setInterval(() => {
+      if (!player.playing || player.status !== "readyToPlay") {
+        started = 0;
+        return;
+      }
+      const now = performance.now();
+      if (!started) started = now;
+      if (now - started < 2000) return;
+      clearInterval(timer);
       if (hasRecordedImpression.current) return;
       hasRecordedImpression.current = true;
       const idempotencyKey = `imp-reel-${item.ad!.campaign_id}-${item.ad!.creative_id}-${Date.now()}`;
@@ -560,14 +570,14 @@ export function ReelCard({
         event_type: "impression",
         idempotency_key: idempotencyKey,
         visibility_percentage: 100,
-        duration_ms: 1000,
+        duration_ms: 2000,
       }).catch(() => {});
-    }, 1000);
+    }, 200);
 
     return () => {
-      clearTimeout(timer);
+      clearInterval(timer);
     };
-  }, [active, item.ad, item.is_sponsored, screenFocused]);
+  }, [active, item.ad, item.is_sponsored, manuallyPaused, appState, player, screenFocused]);
 
   useEffect(() => {
     if (!active || !screenFocused) {

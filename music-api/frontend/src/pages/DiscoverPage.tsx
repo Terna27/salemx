@@ -35,7 +35,7 @@ function DiscoverPage() {
   const navigate = useNavigate()
 
   const {
-    isAuthenticated,
+    isAuthenticated, token,
   } = useAuth()
 
   const {
@@ -117,9 +117,10 @@ function DiscoverPage() {
   useEffect(() => {
     let cancelled = false
 
+    setAdBanner(null);
     async function loadAdBanner() {
       try {
-        const result = await fetchAdDelivery('music_feed_banner', 1)
+        const result = await fetchAdDelivery('music_feed_banner', 1, undefined, token)
         if (!cancelled && result.ads && result.ads.length > 0) {
           setAdBanner(result.ads[0])
         }
@@ -135,7 +136,7 @@ function DiscoverPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [token])
 
   function handlePlay(
     track: Music,
