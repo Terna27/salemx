@@ -255,13 +255,13 @@ export default function AdvertiserNewCampaignPage() {
 
       // If user provided a creative file, upload it immediately
       if (creativeFile) {
-        await uploadCreativeMedia(
+        try { await uploadCreativeMedia(
           createdCampaignId,
           creativeFile,
           creativeName.trim() || creativeFile.name,
           destinationUrl.trim(),
           token,
-        );
+        ); } catch { window.alert("Draft saved. Upload failed. Retry the upload on the campaign page."); }
       }
 
       // Navigate to campaign detail page
