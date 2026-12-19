@@ -224,6 +224,22 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
   const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
 
   const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null);
+  const feedRef = useRef<ScrollView>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      setAdBanner(null);
+      if (!premiumActive) {
+        void fetchAdDelivery("music_feed_banner", 1).then(([item]) => {
+          if (!cancelled && item?.media_type === "image" && item.media_url) {
+            setAdBanner(item);
+          }
+        });
+      }
+      return () => { cancelled = true; };
+    }, [premiumActive]),
+  );
+
   const [charts, setCharts] = useState<ChartsResult | null>(null);
   const [chartsLoading, setChartsLoading] = useState(true);
   const [chartsError, setChartsError] = useState("");
@@ -388,13 +404,11 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           discoveryResult,
           heroResult,
           promotionsResult,
-          adsResult,
           chartsResult,
         ] = await Promise.allSettled([
           getDiscovery(),
           getHeroArtists(),
           getHomePromotions(),
-          fetchAdDelivery("music_feed_banner", 1),
           getCharts({ limit: 5 }),
         ]);
 
@@ -435,18 +449,6 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
            * and must never make Home fail.
            */
           setHomePromotions(emptyPromotions);
-        }
-
-        if (adsResult.status === "fulfilled" && adsResult.value.length > 0) {
-          const candidate = adsResult.value[0];
-          // Guarantee: strictly image format only.
-          if (candidate.media_type === "image") {
-            setAdBanner(candidate);
-          } else {
-            setAdBanner(null);
-          }
-        } else {
-          setAdBanner(null);
         }
 
         if (chartsResult.status === "fulfilled") {
@@ -829,6 +831,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           ]}
         >
           <ScrollView
+            ref={feedRef}
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
@@ -1112,7 +1115,9 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           />
         ) : null}
 
-        {!premiumActive && <MusicFeedAdBanner ad={adBanner} />}
+        {!premiumActive && adBanner && (
+          <MusicFeedAdBanner key={adBanner.ad_id} ad={adBanner} viewport={feedRef} />
+        )}
 
         {/* D. POPULAR ARTISTS SECTION */}
         {discovery.popular_artists.length > 0 ? (
