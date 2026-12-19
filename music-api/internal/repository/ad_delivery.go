@@ -67,6 +67,12 @@ func (r *AdDeliveryRepository) GetEligibleAds(
 			cr.media_type,
 			cr.mime_type,
 			cr.public_url AS media_url,
+            CASE WHEN p.identifier='music_audio_interstitial' THEN
+                (SELECT img.public_url FROM ad_creatives img
+                 WHERE img.campaign_id=c.id AND img.media_type='image'
+                   AND img.moderation_status='approved' AND img.public_url LIKE 'https://%'
+                 ORDER BY (img.destination_url=cr.destination_url) DESC,img.id DESC LIMIT 1)
+            END AS companion_url,
 			cr.width,
 			cr.height,
 			cr.duration_seconds,
@@ -84,6 +90,9 @@ func (r *AdDeliveryRepository) GetEligibleAds(
 		  AND a.status = 'active'
 		  AND cr.moderation_status = 'approved'
 		  AND cr.media_type = ANY(p.supported_formats)
+          AND (p.identifier <> 'music_audio_interstitial' OR
+              (cr.media_type='audio' AND cr.public_url LIKE 'https://%'
+               AND (cr.duration_seconds IS NULL OR cr.duration_seconds BETWEEN 15 AND 30)))
 		  AND (c.start_date IS NULL OR c.start_date <= NOW())
 		  AND (c.end_date IS NULL OR c.end_date >= NOW())
 		  AND (
@@ -123,6 +132,7 @@ func (r *AdDeliveryRepository) GetEligibleAds(
 			&item.MediaType,
 			&item.MIMEType,
 			&item.MediaURL,
+            &item.CompanionURL,
 			&item.Width,
 			&item.Height,
 			&item.DurationSeconds,

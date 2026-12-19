@@ -1,6 +1,8 @@
+import { useAuth } from '../../context/AuthContext';
 import { NavLink } from 'react-router-dom';
 
 export default function AdminAdsNav() {
+  const {isSuperAdmin} = useAuth();
   const subTabClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? 'admin-tab active' : 'admin-tab';
 
@@ -19,6 +21,7 @@ export default function AdminAdsNav() {
         Overview
       </NavLink>
 
+      {isSuperAdmin && <NavLink to="/admin/advertising/internal" className={subTabClass}>Internal campaigns</NavLink>}
       <NavLink to="/admin/advertising/plans" className={subTabClass}>
         Plans & Pricing
       </NavLink>

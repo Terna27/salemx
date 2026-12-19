@@ -18,6 +18,7 @@ import AdminPodcastsPage from "./pages/admin/AdminPodcastsPage";
 import AdminPromotionsPage from "./pages/admin/AdminPromotionsPage";
 import AdminReportsPage from "./pages/admin/AdminReportsPage";
 import AdminUsersPage from "./pages/admin/AdminUsersPage";
+import InternalCampaigns from "./pages/admin/advertising/InternalCampaigns";
 import AdminAdsOverviewPage from "./pages/admin/advertising/AdminAdsOverviewPage";
 import AdminAdsPlansPage from "./pages/admin/advertising/AdminAdsPlansPage";
 import AdminAdsCampaignsPage from "./pages/admin/advertising/AdminAdsCampaignsPage";
@@ -202,6 +203,7 @@ function App() {
           />
 
           <Route path="/admin/advertising" element={<AdminAdsOverviewPage />} />
+          <Route path="/admin/advertising/internal" element={<InternalCampaigns />} />
           <Route path="/admin/advertising/plans" element={<AdminAdsPlansPage />} />
           <Route path="/admin/advertising/campaigns" element={<AdminAdsCampaignsPage />} />
           <Route path="/admin/advertising/creatives" element={<AdminAdsCreativesPage />} />
