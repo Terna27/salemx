@@ -11,6 +11,7 @@ import { Artwork } from "../music/Artwork";
 import { PodcastArtwork } from "../podcast/PodcastArtwork";
 import { usePlayback } from "../../context/PlaybackContext";
 import { colors, radius, spacing } from "../../theme";
+import { formatRemainingAdTime } from "../../utils/musicAudioAds";
 
 type Props = {
   onPress?: () => void;
@@ -22,6 +23,7 @@ export function MiniPlayer({ onPress }: Props) {
     currentPodcast,
     currentEpisode,
     playableKind,
+    activeAd,
     isPlaying,
     isBuffering,
     playbackError,
@@ -30,20 +32,28 @@ export function MiniPlayer({ onPress }: Props) {
     retry,
   } = usePlayback();
 
-  if (!currentTrack && !currentEpisode) {
+  if (!currentTrack && !currentEpisode && !activeAd) {
     return null;
   }
 
-  const title =
-    playableKind === "podcast"
+  const isAd = Boolean(activeAd);
+  const title = isAd
+    ? (activeAd?.ad.name || "Sponsored Audio")
+    : playableKind === "podcast"
       ? (currentEpisode?.title ?? "Podcast episode")
       : (currentTrack?.song_title ?? "Track");
-  const subtitle =
-    playableKind === "podcast"
+  const subtitle = isAd
+    ? `${activeAd?.ad.advertiser_name || "Salem-X"} · ${
+        activeAd?.isLoading
+          ? "Loading…"
+          : `${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)} left`
+      }`
+    : playableKind === "podcast"
       ? (currentPodcast?.title ?? "Salem-X Podcast")
       : (currentTrack?.artist_name ?? "Salem-X");
-  const artworkURL =
-    playableKind === "podcast"
+  const artworkURL = isAd
+    ? activeAd?.ad.companion_url ?? null
+    : playableKind === "podcast"
       ? currentEpisode?.artwork_url || currentPodcast?.artwork_url
       : currentTrack?.image_url;
 
@@ -80,9 +90,16 @@ export function MiniPlayer({ onPress }: Props) {
           )}
 
           <View style={styles.metadata}>
-            <Text numberOfLines={1} style={styles.title}>
-              {title}
-            </Text>
+            <View style={styles.titleRow}>
+              {isAd ? (
+                <View style={styles.adBadge}>
+                  <Text style={styles.adBadgeText}>Advertisement</Text>
+                </View>
+              ) : null}
+              <Text numberOfLines={1} style={styles.title}>
+                {title}
+              </Text>
+            </View>
 
             <Text
               numberOfLines={1}
@@ -93,6 +110,7 @@ export function MiniPlayer({ onPress }: Props) {
           </View>
         </Pressable>
 
+        {activeAd && !activeAd.skipWaitSeconds && <Pressable accessibilityRole="button" accessibilityLabel="Skip advertisement" onPress={activeAd.skip} style={{padding:12}}><Text style={{color:colors.primaryOrange}}>Skip ad</Text></Pressable>}
         {playbackError ? (
           <Pressable
             accessibilityLabel="Retry playback"
@@ -110,7 +128,7 @@ export function MiniPlayer({ onPress }: Props) {
           <View
             accessibilityLabel="Buffering"
             accessibilityRole="progressbar"
-            style={styles.controlButton}
+            style={[styles.controlButton, styles.playButtonCircle]}
           >
             <ActivityIndicator size="small" color={colors.primaryOrange} />
           </View>
@@ -122,13 +140,14 @@ export function MiniPlayer({ onPress }: Props) {
             onPress={togglePlayPause}
             style={({ pressed }) => [
               styles.controlButton,
+              styles.playButtonCircle,
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.controlIcon}>{isPlaying ? "Ⅱ" : "▶"}</Text>
+            <Text style={styles.playIcon}>{isPlaying ? "❚❚" : "▶"}</Text>
           </Pressable>
         )}
-        {playableKind === "music" && <PlaybackQueue compact />}
+        {playableKind === "music" && !isAd && <PlaybackQueue compact />}
       </View>
     </View>
   );
@@ -137,16 +156,20 @@ export function MiniPlayer({ onPress }: Props) {
 const styles = StyleSheet.create({
   container: {
     backgroundColor: colors.nightshade,
-    borderRadius: 0,
-    shadowOpacity: 0,
-    elevation: 0,
-    borderTopWidth: 0,
-    borderTopColor: "transparent",
+    borderRadius: radius.md,
+    borderWidth: 0,
+    borderColor: "transparent",
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.65,
+    shadowRadius: 20,
+    elevation: 14,
+    overflow: "hidden",
   },
 
   progressTrack: {
-    height: 2,
-    backgroundColor: colors.border,
+    height: 2.5,
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
     overflow: "hidden",
   },
 
@@ -156,7 +179,7 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    minHeight: 62,
+    minHeight: 60,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: spacing.md,
@@ -176,16 +199,38 @@ const styles = StyleSheet.create({
     marginLeft: spacing.md,
   },
 
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+
+  adBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(129, 140, 248, 0.22)",
+  },
+
+  adBadgeText: {
+    color: colors.primaryOrange,
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 0.3,
+  },
+
   title: {
+    flexShrink: 1,
     color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: "700",
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: -0.2,
   },
 
   artist: {
     marginTop: 2,
     color: colors.textSecondary,
-    fontSize: 12,
+    fontSize: 11,
   },
 
   errorText: {
@@ -193,21 +238,38 @@ const styles = StyleSheet.create({
   },
 
   controlButton: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.pill,
-    marginLeft: spacing.sm,
+    marginLeft: spacing.xs,
+  },
+
+  playButtonCircle: {
+    backgroundColor: colors.primaryOrange,
+    shadowColor: colors.primaryOrange,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+
+  playIcon: {
+    color: colors.background,
+    fontSize: 14,
+    fontWeight: "900",
+    marginLeft: 1,
   },
 
   controlIcon: {
     color: colors.textPrimary,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "800",
   },
 
   pressed: {
-    opacity: 0.62,
+    opacity: 0.75,
+    transform: [{ scale: 0.95 }],
   },
 });
