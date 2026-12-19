@@ -1,4 +1,11 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { colors, spacing } from "../../theme";
 
@@ -7,6 +14,8 @@ type SectionHeaderProps = {
   subtitle?: string;
   actionLabel?: string;
   onActionPress?: () => void;
+  actionTone?: "turquoise" | "indigo";
+  style?: StyleProp<ViewStyle>;
 };
 
 export function SectionHeader({
@@ -14,9 +23,11 @@ export function SectionHeader({
   subtitle,
   actionLabel,
   onActionPress,
+  actionTone = "turquoise",
+  style,
 }: SectionHeaderProps) {
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, style]}>
       <View style={styles.copy}>
         <Text style={styles.title}>{title}</Text>
 
@@ -30,7 +41,14 @@ export function SectionHeader({
           hitSlop={8}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <Text style={styles.action}>{actionLabel}</Text>
+          <Text
+            style={[
+              styles.action,
+              actionTone === "indigo" && styles.actionIndigo,
+            ]}
+          >
+            {actionLabel}
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -65,9 +83,13 @@ const styles = StyleSheet.create({
   },
 
   action: {
+    color: colors.accentTurquoise,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  actionIndigo: {
     color: colors.primaryOrange,
-    fontSize: 11,
-    fontWeight: "700",
   },
 
   pressed: {

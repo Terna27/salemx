@@ -110,7 +110,7 @@ export function MiniPlayer({ onPress }: Props) {
           </View>
         </Pressable>
 
-        {activeAd && !activeAd.skipWaitSeconds && <Pressable accessibilityRole="button" accessibilityLabel="Skip advertisement" onPress={activeAd.skip} style={{padding:12}}><Text style={{color:colors.primaryOrange}}>Skip ad</Text></Pressable>}
+        {activeAd && !activeAd.skipWaitSeconds && <Pressable accessibilityRole="button" accessibilityLabel="Skip advertisement" onPress={activeAd.skip} style={{padding:12}}><Text style={{color:colors.accentTurquoise}}>Skip ad</Text></Pressable>}
         {playbackError ? (
           <Pressable
             accessibilityLabel="Retry playback"
@@ -130,7 +130,7 @@ export function MiniPlayer({ onPress }: Props) {
             accessibilityRole="progressbar"
             style={[styles.controlButton, styles.playButtonCircle]}
           >
-            <ActivityIndicator size="small" color={colors.primaryOrange} />
+            <ActivityIndicator size="small" color={colors.accentTurquoise} />
           </View>
         ) : (
           <Pressable
@@ -155,8 +155,8 @@ export function MiniPlayer({ onPress }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.nightshade,
-    borderRadius: radius.md,
+    backgroundColor: colors.cardGraphiteElevated,
+    borderRadius: radius.card,
     borderWidth: 0,
     borderColor: "transparent",
     shadowColor: "#000000",
@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
 
   progressFill: {
     height: "100%",
-    backgroundColor: colors.primaryOrange,
+    backgroundColor: colors.accentTurquoise,
   },
 
   content: {
@@ -247,8 +247,8 @@ const styles = StyleSheet.create({
   },
 
   playButtonCircle: {
-    backgroundColor: colors.primaryOrange,
-    shadowColor: colors.primaryOrange,
+    backgroundColor: colors.accentTurquoise,
+    shadowColor: colors.accentTurquoise,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 6,
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
   },
 
   playIcon: {
-    color: colors.background,
+    color: colors.darkCharcoal,
     fontSize: 14,
     fontWeight: "900",
     marginLeft: 1,

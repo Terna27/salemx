@@ -1,5 +1,4 @@
-import { REEL_TOP_SPACING } from "../styles/reelLayout";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,6 +13,9 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopSpacing } from "../components/layout/Screen";
+import { resolveScreenTopPadding } from "../components/layout/screenSpacing";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { VideoView, useVideoPlayer } from "expo-video";
@@ -251,6 +253,12 @@ function MyReelPlayer({
     }
   };
 
+  const insets = useSafeAreaInsets();
+  const modalTopPadding = resolveScreenTopPadding({
+    insetTop: insets.top,
+    headerShown: false,
+  });
+
   if (!item) {
     return null;
   }
@@ -319,6 +327,7 @@ function MyReelPlayer({
           onPress={onClose}
           style={({ pressed }) => [
             styles.closeButton,
+            { top: modalTopPadding },
             pressed && styles.pressed,
           ]}
         >
@@ -369,6 +378,11 @@ function SalemxReelInsightsPanel({
   item: ReelFeedItem;
   onClose: () => void;
 }) {
+  const insets = useSafeAreaInsets();
+  const modalTopPadding = resolveScreenTopPadding({
+    insetTop: insets.top,
+    headerShown: false,
+  });
   const reel = item.reel;
   const metrics = [
     ["Views", reel.view_count],
@@ -379,7 +393,7 @@ function SalemxReelInsightsPanel({
   ] as const;
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "#000000", padding: 20, paddingTop: 64 }}>
+      <View style={{ flex: 1, backgroundColor: "#000000", padding: 20, paddingTop: modalTopPadding }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close Insights"
           onPress={onClose} style={{ alignSelf: "flex-end", padding: 12 }}>
           <Text style={{ color: "#FFFFFF", fontSize: 18 }}>Close ×</Text>
@@ -415,6 +429,12 @@ function SalemxReelInsightsPanel({
 export function MyReelsScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const topPadding = useScreenTopSpacing();
+  const insets = useSafeAreaInsets();
+  const modalTopPadding = resolveScreenTopPadding({
+    insetTop: insets.top,
+    headerShown: false,
+  });
   const { user, artist } = useAuth();
 
   const { width: screenWidth } = useWindowDimensions();
@@ -461,14 +481,16 @@ export function MyReelsScreen() {
 
   const gridItemWidth = Math.floor((availableWidth - gridGap * 2) / 3);
 
-  const loadInitial = useCallback(async (refresh = false) => {
+  const loadInitial = useCallback(async (refresh = false, silent = false) => {
     if (refresh) {
       setRefreshing(true);
-    } else {
+    } else if (!silent) {
       setLoading(true);
     }
 
-    setError("");
+    if (!silent) {
+      setError("");
+    }
 
     try {
       const result = await getMyReels({
@@ -481,9 +503,13 @@ export function MyReelsScreen() {
 
       setHasMore(result.has_more);
     } catch (loadError) {
-      setError(resolveErrorMessage(loadError));
+      if (!silent) {
+        setError(resolveErrorMessage(loadError));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
       setRefreshing(false);
     }
   }, []);
@@ -532,7 +558,46 @@ export function MyReelsScreen() {
     }, [loadInitial]),
   );
 
+  useEffect(() => {
+    const hasPending = items.some(
+      (entry) =>
+        entry.reel.processing_status === "PENDING" ||
+        entry.reel.processing_status === "PROCESSING"
+    );
+
+    if (!hasPending) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void loadInitial(false, true);
+    }, 4000);
+
+    return () => clearInterval(timer);
+  }, [items, loadInitial]);
+
   const openReel = (item: ReelFeedItem) => {
+    if (
+      item.reel.processing_status === "PENDING" ||
+      item.reel.processing_status === "PROCESSING"
+    ) {
+      Alert.alert(
+        "Rendering Audio",
+        "This Reel is still rendering background audio. It will be ready to play shortly.",
+        [{ text: "OK" }]
+      );
+      return;
+    }
+
+    if (item.reel.processing_status === "FAILED") {
+      Alert.alert(
+        "Processing Failed",
+        "Audio processing failed for this Reel. Please delete or re-upload it.",
+        [{ text: "OK" }]
+      );
+      return;
+    }
+
     normalMusicWasPlayingRef.current = normalMusicPlaying;
 
     if (normalMusicPlaying) {
@@ -643,7 +708,7 @@ export function MyReelsScreen() {
   );
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { paddingTop: topPadding }]}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -782,7 +847,7 @@ export function MyReelsScreen() {
       </Modal>
       <Modal visible={profileInsightsOpen} animationType="slide"
         onRequestClose={() => setProfileInsightsOpen(false)}>
-        <View style={styles.profileInsightsScreen}>
+        <View style={[styles.profileInsightsScreen, { paddingTop: modalTopPadding }]}>
           <Pressable accessibilityRole="button" onPress={() => setProfileInsightsOpen(false)}
             style={styles.profileInsightsClose}>
             <Text style={styles.profileActionText}>Close ×</Text>
@@ -871,7 +936,6 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: "#000000",
-    paddingTop: REEL_TOP_SPACING,
   },
 
   header: {

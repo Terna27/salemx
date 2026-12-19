@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
 import { Artwork } from "../../components/music/Artwork";
 import { NowPlayingArtist } from "../../components/playback/NowPlayingArtist";
 import { NowPlayingLyrics } from "../../components/playback/NowPlayingLyrics";
@@ -13,7 +14,10 @@ import { useAuth } from "../../context/AuthContext";
 import { useLikedMusic } from "../../hooks/useLikedMusic";
 import type { RootStackParamList } from "../../navigation/types";
 import { colors } from "../../theme";
+import { useScreenTopSpacing } from "../../components/layout/Screen";
+import { formatDisplayLabel } from "../../utils/displayLabels";
 import { formatRemainingAdTime } from "../../utils/musicAudioAds";
+import { buildCreateReelTrackParams } from "../../utils/reelAudioSelection";
 
 function formatTime(seconds: number) {
   const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
@@ -22,6 +26,7 @@ function formatTime(seconds: number) {
 
 export function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
+  const topPadding = useScreenTopSpacing();
   const { width } = useWindowDimensions();
   const playback = usePlayback();
   const { currentTrack, currentPodcast, currentEpisode, playableKind, activeAd, source, isPlaying, isBuffering,
@@ -58,7 +63,18 @@ export function NowPlayingScreen() {
       ? "Loading…"
       : `-${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)}`
     : formatTime(durationSeconds);
-  const saveTrack = async () => {
+  const createReelWithSong = () => {
+    if (!currentTrack || isAd || podcast) return;
+    if (status !== "authenticated") {
+      navigation.navigate("LoginGate", {
+        message: "Sign in to create a Reel with this song.",
+      });
+      return;
+    }
+    playback.pause();
+    navigation.navigate("CreateReel", buildCreateReelTrackParams(currentTrack));
+  };
+    const saveTrack = async () => {
     if (!currentTrack || saveBusy) return;
     if (status !== "authenticated") { navigation.navigate("LoginGate", { message: "Sign in to save songs." }); return; }
     setSaveBusy(true); setSaveError("");
@@ -71,14 +87,14 @@ export function NowPlayingScreen() {
   </View>;
 
   return <Animated.ScrollView style={styles.screen} showsVerticalScrollIndicator={false}
-    contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]} scrollEventThrottle={16}
+    contentContainerStyle={[styles.content, { paddingTop: topPadding, paddingBottom: insets.bottom + 32 }]} scrollEventThrottle={16}
     onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}>
     <LinearGradient pointerEvents="none" colors={["rgba(129,140,248,0.18)", "rgba(11,11,13,0)"]}
       style={styles.backdrop} />
     <Text numberOfLines={1} style={styles.source}>
       {isAd
         ? `ADVERTISEMENT${activeAd?.isLoading ? "" : ` · ${formatRemainingAdTime(activeAd?.remainingSeconds ?? 0)} LEFT`}`
-        : `PLAYING FROM ${source?.title || (podcast ? "PODCASTS" : "SALEM-X")}`}
+        : `PLAYING FROM ${formatDisplayLabel(source?.title) || (podcast ? "PODCASTS" : "SALEM-X")}`}
     </Text>
     <Animated.View style={[styles.artwork, { transform: [{ scale: scrollY.interpolate({ inputRange: [0, 300], outputRange: [1, 0.94], extrapolate: "clamp" }) }] }]}>
       <Artwork uri={artworkURL} label={title || "Now playing"} size={artworkSize} radiusValue={20} />
@@ -134,6 +150,20 @@ export function NowPlayingScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel={`Repeat ${repeatMode}. Tap to change.`} accessibilityState={{ selected: repeatMode !== "off" }}
         disabled={isAd} onPress={cycleRepeatMode} style={[styles.control, isAd && styles.disabled]}><Text style={[styles.mode, repeatMode !== "off" && styles.active]}>{repeatMode === "one" ? "↻¹" : "↻"}</Text><Text style={[styles.caption, repeatMode !== "off" && styles.active]}>{repeatMode === "off" ? "Repeat" : repeatMode === "all" ? "All" : "One"}</Text></Pressable>
     </View>
+    {!isAd && !podcast && currentTrack ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Create Reel with this song"
+        onPress={createReelWithSong}
+        style={({ pressed }) => [
+          styles.createReelButton,
+          pressed && styles.createReelButtonPressed,
+        ]}
+      >
+        <Ionicons name="film-outline" size={18} color={colors.primaryOrange} />
+        <Text style={styles.createReelButtonText}>Create Reel with this song</Text>
+      </Pressable>
+    ) : null}
     {podcast && <View style={styles.times}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back ten seconds" style={styles.control} onPress={() => void seek(Math.max(0, positionSeconds - 10))}><Text style={styles.subtitle}>−10s</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Forward ten seconds" style={styles.control} onPress={() => void seek(Math.min(durationSeconds, positionSeconds + 10))}><Text style={styles.subtitle}>+10s</Text></Pressable>
@@ -152,6 +182,7 @@ export function NowPlayingScreen() {
       </View>
       <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Sleep timer · {playback.sleepMode==='off'?'Off':playback.sleepMode==='end'?'When this song ends':`${Math.floor((playback.sleepRemainingSeconds??0)/60)}:${String((playback.sleepRemainingSeconds??0)%60).padStart(2,'0')} remaining`}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[5,10,15,30,45,60,90].map(minutes=><Pressable key={minutes} accessibilityRole="button" disabled={playback.partyMode} onPress={()=>playback.setSleepTimer(minutes)} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,borderRadius:10}}><Text style={styles.active}>{minutes} min</Text></Pressable>)}<Pressable accessibilityRole="button" disabled={playback.partyMode} onPress={()=>playback.setSleepTimer('end')} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4,borderRadius:10}}><Text style={styles.active}>When this song ends</Text></Pressable>{playback.sleepMode!=='off'&&<Pressable accessibilityRole="button" onPress={()=>playback.setSleepTimer(null)} style={styles.radioButton}><Text style={styles.subtitle}>Cancel timer</Text></Pressable>}</View><Text style={styles.caption}>{playback.partyMode?'Leave the listening party to use a personal sleep timer.':'When this song ends overrides repeat, autoplay and crossfade. Skipping to another song cancels that option.'}</Text><Text style={styles.caption}>Minute timers may be delayed if Android suspends the app in the background.</Text></View>
       <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Crossfade · {playback.crossfadeSeconds===0?'Off':`${playback.crossfadeSeconds} seconds`}{playback.crossfadeActive?' · Blending songs':''}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{[0,2,4,6,8,12].map(seconds=><Pressable key={seconds} accessibilityRole="radio" accessibilityLabel={seconds===0?'Crossfade off':`Crossfade ${seconds} seconds`} accessibilityState={{selected:playback.crossfadeSeconds===seconds}} onPress={()=>playback.setCrossfadeSeconds(seconds)} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent",shadowColor:"#000",shadowOffset:{width:0,height:3},shadowOpacity:0.24,shadowRadius:6,elevation:4,borderRadius:10}}><Text style={playback.crossfadeSeconds===seconds?styles.active:styles.subtitle}>{seconds===0?'Off':`${seconds}s`}</Text></Pressable>)}</View><Text style={styles.caption}>Blends queued songs while the app is active. Podcasts, repeat-one and listening parties use normal transitions. If the next song is not ready, playback continues normally.</Text></View>
+      <View style={{paddingVertical:12,gap:8}}><Text style={styles.active}>Music quality · {playback.musicQuality==='data_saver'?'Data Saver':'Standard'}</Text><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{([{value:'standard',label:'Standard'},{value:'data_saver',label:'Data Saver'}] as const).map(option=>{const selected=playback.musicQuality===option.value;return <Pressable key={option.value} accessibilityRole="radio" accessibilityLabel={`Music quality ${option.label}`} accessibilityState={{checked:selected,selected}} onPress={()=>playback.setMusicQuality(option.value)} style={{backgroundColor:"rgba(129,140,248,0.12)",padding:10,minHeight:44,borderWidth:0,borderColor:"transparent",shadowColor:"#000",shadowOffset:{width:0,height:3},shadowOpacity:0.24,shadowRadius:6,elevation:4,borderRadius:10}}><Text style={selected?styles.active:styles.subtitle}>{option.label}</Text></Pressable>;})}</View><Text style={styles.caption}>Applies from the next track so the current song keeps playing. Songs without a smaller version use Standard.</Text></View>
       <Text style={styles.caption}>Related music continues when the queue ends. Repeat takes priority.</Text>
       {playback.radioError && <><Text accessibilityRole="alert" style={styles.error}>{playback.radioError}</Text><Pressable accessibilityRole="button" disabled={playback.radioBusy} onPress={() => void playback.retryRadio()} style={styles.radioButton}><Text style={styles.active}>Retry radio</Text></Pressable></>}
     </View>}
@@ -187,4 +218,19 @@ const styles = StyleSheet.create({
   hint: { color: colors.textSecondary, textAlign: "center", fontSize: 12, marginTop: 24, paddingVertical: 12 },
   error: { color: colors.error, fontSize: 12, marginTop: 8 },
   errorBox: { backgroundColor: "rgba(129,140,248,0.12)", borderWidth: 0, borderColor: "transparent", shadowColor: "#000000", shadowOffset: {width: 0, height: 3}, shadowOpacity: 0.24, shadowRadius: 6, elevation: 4, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  createReelButton: {
+    marginTop: 16,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: "rgba(129,140,248,0.14)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    alignSelf: "center",
+  },
+  createReelButtonPressed: { opacity: 0.78 },
+  createReelButtonText: { color: colors.primaryOrange, fontSize: 14, fontWeight: "800" },
 });

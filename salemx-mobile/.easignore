@@ -21,3 +21,8 @@ yarn-error.*
 /android
 .venv-jks/
 .claude/
+release/
+
+.env
+.env.*
+!.env.example
