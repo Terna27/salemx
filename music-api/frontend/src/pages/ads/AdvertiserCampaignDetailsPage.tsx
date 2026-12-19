@@ -1,3 +1,5 @@
+import { phase, scheduleLabel } from '../../lib/campaignSchedule';
+import { useCampaignClock } from '../../lib/useCampaignClock';
 import { useEffect, useState, useCallback } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -78,6 +80,7 @@ function getAllowedStatusTransitions(current: CampaignStatus): { value: Campaign
 }
 
 export default function AdvertiserCampaignDetailsPage() {
+  const now = useCampaignClock();
   const { id } = useParams<{ id: string }>();
   const { token, isAdmin, isSuperAdmin } = useAuth();
   const navigate = useNavigate();
@@ -432,14 +435,18 @@ export default function AdvertiserCampaignDetailsPage() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <h1 className="advertiser-page-heading">{campaign.name}</h1>
-            <span className={`ad-badge ad-badge-${campaign.status}`}>
-              {campaign.status.replace(/_/g, ' ')}
+            <span className={`ad-badge ad-badge-${phase(campaign, now) === "running" ? "active" : phase(campaign, now)}`}>
+              {scheduleLabel(campaign, now)}
             </span>
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          {/* Submit for Review if draft */}
+           {['expired','completed'].includes(phase(campaign, now)) && (
+            <NavLink className="ad-btn ad-btn-primary" to={'/advertiser/campaigns/new?renew='+campaign.id}>
+              Renew as new campaign
+            </NavLink>
+          )}
           {campaign.status === 'draft' && (
             <button
               type="button"
@@ -465,7 +472,7 @@ export default function AdvertiserCampaignDetailsPage() {
           )}
 
           {/* Activate Campaign if approved or paused */}
-          {(campaign.status === 'approved' || campaign.status === 'paused') && (
+          {phase(campaign, now) !== 'expired' && (campaign.status === 'approved' || campaign.status === 'paused') && (
             <button
               type="button"
               className="ad-btn ad-btn-primary"
@@ -477,7 +484,7 @@ export default function AdvertiserCampaignDetailsPage() {
           )}
 
           {/* Pause Campaign if active */}
-          {campaign.status === 'active' && (
+          {phase(campaign, now) !== 'expired' && campaign.status === 'active' && (
             <button
               type="button"
               className="ad-btn ad-btn-secondary"

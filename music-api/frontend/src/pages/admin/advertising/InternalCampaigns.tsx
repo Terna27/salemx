@@ -1,3 +1,5 @@
+import { phase, scheduleLabel } from '../../../lib/campaignSchedule';
+import { useCampaignClock } from '../../../lib/useCampaignClock';
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import AdminNav from '../../../components/admin/AdminNav';
@@ -6,12 +8,6 @@ import {useAuth} from '../../../context/AuthContext';
 import {getAdvertiserCampaigns, getAdvertiserCampaign, submitCampaign, activateCampaign} from '../../../lib/adsApi';
 import {pauseAdminAdsCampaign} from '../../../lib/adminAdsApi';
 import type {AdCampaign,AdCampaignWithDetails} from '../../../types/ads';
-
-function schedule(c:AdCampaign){
-  if(c.end_date && Date.parse(c.end_date)<=Date.now()) return 'Ended';
-  if(c.status==='active' && c.start_date && Date.parse(c.start_date)>Date.now())return 'Scheduled';
-  return c.status.replaceAll('_',' ');
-}
 
 function Preview({id,token}:{id:number;token:string}){
   const [data,setData]=useState<AdCampaignWithDetails>();
@@ -44,6 +40,7 @@ export default function InternalCampaigns(){
 }
 
 function Dashboard({token}:{token:string}){
+  const now = useCampaignClock();
   const [list,setList]=useState<AdCampaign[]>([]);
   const [reload,refresh]=useState(0);
   const [loading,setLoading]=useState(true);
@@ -85,16 +82,18 @@ function Dashboard({token}:{token:string}){
     </div>
     <p role="status">{loading?'Loading campaigns…':message||(!list.length?'No internal campaigns yet.':'')}</p>
     {!loading&&list.map(c=>{
-      const action=c.status==='active'?'Pause':c.status==='draft'?'Submit for review':c.status==='approved'?'Activate':c.status==='paused'?'Resume':null;
+      const action=phase(c, now)==='expired'?null:c.status==='active'?'Pause':c.status==='draft'?'Submit for review':c.status==='approved'?'Activate':c.status==='paused'?'Resume':null;
       return <article key={c.id} style={{border:'1px solid #8886',borderRadius:14,padding:20,marginBlock:16}}>
-        <small>#{c.id} · {schedule(c)} · Payment exempt</small>
+        <small>#{c.id} · {scheduleLabel(c, now)} · Payment exempt</small>
         <h3>{c.name}</h3>
         <p>{c.start_date?new Date(c.start_date).toLocaleString():'On activation'} → {c.end_date?new Date(c.end_date).toLocaleString():'No end date'}</p>
         {c.rejection_reason&&<p>{c.rejection_reason}</p>}
         <div style={{display:'flex',gap:16,alignItems:'center',flexWrap:'wrap'}}>
-          <Link to={'/advertiser/campaigns/'+c.id}>Manage media and dates</Link>
+          <Link to={'/advertiser/campaigns/'+c.id}>View campaign</Link>
+          {['expired','completed'].includes(phase(c, now)) &&
+            <Link to={'/advertiser/campaigns/new?renew='+c.id}>Renew as new campaign</Link>}
           <button className="text-button" aria-expanded={selected===c.id} onClick={()=>select(selected===c.id?undefined:c.id)}>{selected===c.id?'Close preview':'Preview media'}</button>
-          {action && <button className="text-button" disabled={busy||(action!=='Pause'&&schedule(c)==='Ended')} onClick={()=>void change(c,action)}>{action}</button>}
+          {action && <button className="text-button" disabled={busy} onClick={()=>void change(c,action)}>{action}</button>}
         </div>
         {selected===c.id&&<Preview id={c.id} token={token}/>}
       </article>

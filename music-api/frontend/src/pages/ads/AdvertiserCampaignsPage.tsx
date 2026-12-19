@@ -1,3 +1,5 @@
+import { phase, scheduleLabel } from '../../lib/campaignSchedule';
+import { useCampaignClock } from '../../lib/useCampaignClock';
 import { useEffect, useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -14,6 +16,7 @@ function formatMoney(amountMinor: number, currency = 'NGN'): string {
 }
 
 export default function AdvertiserCampaignsPage() {
+  const now = useCampaignClock();
   const { token } = useAuth();
   const [campaigns, setCampaigns] = useState<AdCampaign[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -57,11 +60,11 @@ export default function AdvertiserCampaignsPage() {
         (c.plan_name && c.plan_name.toLowerCase().includes(searchQuery.toLowerCase()));
 
       const matchesStatus =
-        statusFilter === 'all' || c.status === statusFilter;
+        statusFilter === 'all' || phase(c, now) === statusFilter;
 
       return matchesSearch && matchesStatus;
     });
-  }, [campaigns, searchQuery, statusFilter]);
+  }, [campaigns, searchQuery, statusFilter, now]);
 
   return (
     <div className="advertiser-container">
@@ -112,8 +115,11 @@ export default function AdvertiserCampaignsPage() {
               <option value="all">All Statuses ({campaigns.length})</option>
               <option value="draft">Drafts ({campaigns.filter((c) => c.status === 'draft').length})</option>
               <option value="pending_review">Pending Review ({campaigns.filter((c) => c.status === 'pending_review').length})</option>
-              <option value="active">Active ({campaigns.filter((c) => c.status === 'active').length})</option>
-              <option value="paused">Paused ({campaigns.filter((c) => c.status === 'paused').length})</option>
+              {['approved','scheduled','running','paused','expired'].map(state => (
+                <option key={state} value={state}>
+                  {state[0].toUpperCase()+state.slice(1)} ({campaigns.filter(c => phase(c, now) === state).length})
+                </option>
+              ))}
               <option value="completed">Completed ({campaigns.filter((c) => c.status === 'completed').length})</option>
               <option value="rejected">Rejected ({campaigns.filter((c) => c.status === 'rejected').length})</option>
             </select>
@@ -204,8 +210,8 @@ export default function AdvertiserCampaignsPage() {
                       )}
                     </td>
                     <td>
-                      <span className={`ad-badge ad-badge-${c.status}`}>
-                        {c.status.replace(/_/g, ' ')}
+                      <span className={`ad-badge ad-badge-${phase(c, now) === "running" ? "active" : phase(c, now)}`}>
+                        {scheduleLabel(c, now)}
                       </span>
                     </td>
                     <td style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>

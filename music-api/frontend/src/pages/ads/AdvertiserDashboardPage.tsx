@@ -1,3 +1,5 @@
+import { phase, scheduleLabel } from '../../lib/campaignSchedule';
+import { useCampaignClock } from '../../lib/useCampaignClock';
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -15,6 +17,7 @@ function formatMoney(amountMinor: number, currency = 'NGN'): string {
 }
 
 export default function AdvertiserDashboardPage() {
+  const now = useCampaignClock();
   const { token } = useAuth();
   const { advertiser } = useAdvertiser();
 
@@ -50,7 +53,7 @@ export default function AdvertiserDashboardPage() {
 
   // Status counts
   const totalCampaigns = campaigns.length;
-  const activeCount = campaigns.filter((c) => c.status === 'active').length;
+  const activeCount = campaigns.filter((c) => phase(c, now) === 'running').length;
   const pendingCount = campaigns.filter((c) => c.status === 'pending_review').length;
   const draftCount = campaigns.filter((c) => c.status === 'draft').length;
   const totalBudgetMinor = campaigns.reduce((acc, c) => acc + (c.budget_amount || 0), 0);
@@ -119,7 +122,7 @@ export default function AdvertiserDashboardPage() {
 
         <div className="ad-stat-card">
           <div className="ad-stat-header">
-            <span className="ad-stat-label">Active Campaigns</span>
+            <span className="ad-stat-label">Running Campaigns</span>
             <div className="ad-stat-icon-wrap" style={{ color: '#10B981' }}>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
                 <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
@@ -290,8 +293,8 @@ export default function AdvertiserDashboardPage() {
                       <strong>{formatMoney(c.budget_amount, c.currency)}</strong>
                     </td>
                     <td>
-                      <span className={`ad-badge ad-badge-${c.status}`}>
-                        {c.status.replace(/_/g, ' ')}
+                      <span className={`ad-badge ad-badge-${phase(c, now) === "running" ? "active" : phase(c, now)}`}>
+                        {scheduleLabel(c, now)}
                       </span>
                     </td>
                     <td style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
