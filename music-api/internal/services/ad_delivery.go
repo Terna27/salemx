@@ -13,11 +13,11 @@ import (
 )
 
 var (
-	ErrInvalidPlacement             = errors.New("invalid or inactive ad placement requested")
-	ErrVisibilityThresholdNotMet    = errors.New("ad impression did not meet visibility threshold (minimum 50% visibility for at least 1000ms)")
-	ErrInvalidDestinationURL        = errors.New("invalid or unvalidated ad destination url")
-	ErrMissingIdempotencyKey        = errors.New("idempotency key is required to prevent duplicate delivery events")
-	ErrInvalidAdEventType           = errors.New("invalid ad event type; must be 'impression' or 'click'")
+	ErrInvalidPlacement          = errors.New("invalid or inactive ad placement requested")
+	ErrVisibilityThresholdNotMet = errors.New("ad impression did not meet visibility threshold (minimum 50% visibility for at least 1000ms)")
+	ErrInvalidDestinationURL     = errors.New("invalid or unvalidated ad destination url")
+	ErrMissingIdempotencyKey     = errors.New("idempotency key is required to prevent duplicate delivery events")
+	ErrInvalidAdEventType        = errors.New("invalid ad event type; must be 'impression' or 'click'")
 )
 
 // Documented Salemx Visibility Threshold standards:
@@ -79,6 +79,8 @@ func (s *adDeliveryService) GetEligibleAds(
 			switch cleanPlacement {
 			case "reels_feed_video":
 				ads[i].CTALabel = "Learn More"
+			case "music_audio_interstitial":
+				ads[i].CTALabel = "Learn more"
 			case "music_feed_banner":
 				ads[i].CTALabel = "Listen Now"
 			default:

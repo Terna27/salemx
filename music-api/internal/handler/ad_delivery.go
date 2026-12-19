@@ -12,6 +12,7 @@ import (
 )
 
 type AdDeliveryHandler struct {
+	Policy          *AdPolicyStore
 	deliveryService services.AdDeliveryService
 }
 
@@ -51,6 +52,19 @@ func (h *AdDeliveryHandler) GetDelivery(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.Policy != nil {
+		allowed, blocked, err := h.Policy.exclusions(r.Context())
+		if err != nil {
+			WriteError(w, 503, "POLICY_UNAVAILABLE", "Ad settings unavailable")
+			return
+		}
+		if !allowed {
+			WriteJSON(w, 200, models.AdDeliveryResponse{Placement: placement, Ads: []models.AdDeliveryItem{}})
+			return
+		}
+		excludeIDs = append(excludeIDs, blocked...)
+	}
 	resp, err := h.deliveryService.GetEligibleAds(r.Context(), placement, excludeIDs, limit)
 	if err != nil {
 		if strings.Contains(err.Error(), "invalid or inactive") || strings.Contains(err.Error(), "required") {

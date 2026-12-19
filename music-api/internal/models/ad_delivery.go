@@ -13,6 +13,7 @@ type AdDeliveryItem struct {
 	Name            string   `json:"name"`
 	MediaType       string   `json:"media_type"`
 	MIMEType        string   `json:"mime_type"`
+	CompanionURL    *string  `json:"companion_url,omitempty"`
 	MediaURL        string   `json:"media_url"`
 	Width           *int     `json:"width,omitempty"`
 	Height          *int     `json:"height,omitempty"`

@@ -94,7 +94,7 @@ function chooseWeightedHeroIndex(
 function HomePage() {
   const navigate = useNavigate();
 
-  const { user, isAuthenticated, isArtist, logout } = useAuth();
+  const { user, isAuthenticated, token, isArtist, logout } = useAuth();
 
   const { isLiked, toggleLike } = useLibrary();
 
@@ -191,9 +191,10 @@ function HomePage() {
   useEffect(() => {
     let cancelled = false;
 
+    setAdBanner(null);
     async function loadAdBanner() {
       try {
-        const result = await fetchAdDelivery("music_feed_banner", 1);
+        const result = await fetchAdDelivery("music_feed_banner", 1, undefined, token);
         if (!cancelled && result.ads && result.ads.length > 0) {
           setAdBanner(result.ads[0]);
         }
@@ -210,7 +211,7 @@ function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     let cancelled = false;

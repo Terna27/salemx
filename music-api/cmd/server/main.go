@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -3387,6 +3388,15 @@ func main() {
 		return middleware.JWTAuth(jwtService, middleware.RequireVerifiedUser(userRepo, fn))
 	}
 
+	domain := "test"
+	if strings.HasPrefix(os.Getenv("PAYSTACK_SECRET_KEY"), "sk_live_") {
+		domain = "live"
+	}
+	policy := &handler.AdPolicyStore{DB: db.Pool, Domain: domain}
+	adDeliveryHandler.Policy = policy
+	mux.Handle("GET /api/v1/admin/advertising/performance", adminAdsAuth(policy.Report))
+	mux.Handle("GET /api/v1/admin/advertising/policy", adminAdsAuth(policy.ServeHTTP))
+	mux.Handle("PATCH /api/v1/admin/advertising/policy", adminAdsAuth(policy.ServeHTTP))
 	// Public Ad Delivery & Measurement
 	mux.Handle("GET /api/v1/ads/delivery", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(adDeliveryHandler.GetDelivery)))
 	mux.Handle("POST /api/v1/ads/events", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(adDeliveryHandler.RecordEvent)))
