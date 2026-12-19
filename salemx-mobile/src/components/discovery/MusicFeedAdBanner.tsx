@@ -6,54 +6,95 @@ import {
   Pressable,
   StyleSheet,
   Linking,
+  AppState,
+  type ScrollView,
 } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import type { AdDeliveryItem } from "../../types/ads";
 import { recordAdEvent } from "../../api/ads";
 
 type Props = {
-  ad: AdDeliveryItem | null;
-  sessionId?: string;
+  ad: AdDeliveryItem;
+  viewport: React.RefObject<ScrollView | null>;
 };
 
-export const MusicFeedAdBanner: React.FC<Props> = ({
-  ad,
-  sessionId = "mobile_banner_session",
-}) => {
-  const hasRecordedImpression = useRef(false);
-
-  // Guarantee: Do not stretch Campaign 3's video into an image banner.
-  // Music Feed Banner strictly renders only image media types.
-  if (!ad || ad.media_type !== "image" || !ad.media_url) {
-    return null;
-  }
+export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
+  const focused = useIsFocused();
+  const image = useRef<View>(null);
+  const [loaded, setLoaded] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const [sessionId] = React.useState(
+    () => `banner_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+  );
+  const recorded = useRef(false);
 
   useEffect(() => {
-    if (hasRecordedImpression.current) return;
-
-    // Visibility threshold: minimum 1000ms continuous view before impression counts
-    const timer = setTimeout(() => {
-      if (hasRecordedImpression.current) return;
-      hasRecordedImpression.current = true;
-
-      const vis = 100.0;
-      const dur = 1000;
-      void recordAdEvent({
-        campaign_id: ad.campaign_id,
-        creative_id: ad.creative_id,
-        placement: "music_feed_banner",
-        placement_id: ad.placement_id,
-        event_type: "impression",
-        idempotency_key: `imp_${ad.ad_id}_${sessionId}`,
-        session_id: sessionId,
-        visibility_percentage: vis,
-        duration_ms: dur,
+    if (!focused || !loaded || failed || recorded.current) return;
+    let start = 0;
+    let last = 0;
+    let generation = 0;
+    let pending = false;
+    const reset = () => {
+      generation++;
+      pending = false;
+      start = 0;
+    };
+    const subscription = AppState.addEventListener("change", reset);
+    const sample = () => {
+      const feed = viewport.current?.getNativeScrollRef();
+      const target = image.current;
+      if (!feed || !target || AppState.currentState !== "active") {
+        reset();
+        return;
+      }
+      if (pending || recorded.current) return;
+      pending = true;
+      const current = generation;
+      feed.measureInWindow((left, top, width, height) => {
+        if (current !== generation) return;
+        target.measureInWindow((x, y, w, h) => {
+          if (current !== generation) return;
+          pending = false;
+          const dx = Math.max(0, Math.min(left + width, x + w) - Math.max(left, x));
+          const dy = Math.max(0, Math.min(top + height, y + h) - Math.max(top, y));
+          const percent = w > 0 && h > 0 ? 100 * dx * dy / (w * h) : 0;
+          const now = Date.now();
+          if (now - last > 500) start = 0;
+          last = now;
+          if (!(percent >= 50)) {
+            start = 0;
+            return;
+          }
+          if (!start) start = now;
+          if (now - start < 1000) return;
+          recorded.current = true;
+          clearInterval(timer);
+          void recordAdEvent({
+            campaign_id: ad.campaign_id,
+            creative_id: ad.creative_id,
+            placement: "music_feed_banner",
+            placement_id: ad.placement_id,
+            event_type: "impression",
+            idempotency_key: `imp_${ad.ad_id}_${sessionId}`,
+            session_id: sessionId,
+            visibility_percentage: Math.min(100, Math.floor(percent)),
+            duration_ms: now - start,
+          });
+        });
       });
-    }, 1000);
+    };
+    const timer = setInterval(sample, 200);
+    sample();
+    return () => {
+      reset();
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [ad, focused, loaded, failed, sessionId, viewport]);
 
-    return () => clearTimeout(timer);
-  }, [ad, sessionId]);
-
+  if (failed || ad.media_type !== "image" || !ad.media_url) return null;
+  const clickable = /^https?:\/\/[^\s]+$/i.test(ad.destination_url?.trim() || "");
   const handlePress = () => {
     if (!ad.destination_url) return;
     const dest = ad.destination_url.trim();
@@ -70,7 +111,7 @@ export const MusicFeedAdBanner: React.FC<Props> = ({
       metadata: { destination_url: dest },
     });
 
-    void Linking.openURL(dest);
+    void Linking.openURL(dest).catch(() => undefined);
   };
 
   return (
@@ -85,7 +126,8 @@ export const MusicFeedAdBanner: React.FC<Props> = ({
       </View>
 
       <Pressable
-        accessibilityRole="button"
+        disabled={!clickable || !loaded}
+        accessibilityRole={clickable ? "link" : "image"}
         accessibilityLabel={`Advertisement for ${ad.name}`}
         onPress={handlePress}
         style={({ pressed }) => [
@@ -93,26 +135,30 @@ export const MusicFeedAdBanner: React.FC<Props> = ({
           pressed && { opacity: 0.88 },
         ]}
       >
-        <Image
-          source={{ uri: ad.media_url }}
-          style={styles.bannerImage}
-          resizeMode="cover"
-        />
+        <View ref={image} collapsable={false}>
+          <Image
+            onLoad={() => setLoaded(true)}
+            onError={() => setFailed(true)}
+            source={{ uri: ad.media_url }}
+            style={styles.bannerImage}
+            resizeMode="contain"
+          />
+        </View>
         <View style={styles.bottomBar}>
           <View style={styles.metaColumn}>
             <Text numberOfLines={1} style={styles.adTitle}>
               {ad.name}
             </Text>
           </View>
-          <View style={styles.ctaButton}>
-            <Text style={styles.ctaText}>{ad.cta_label || "Listen Now"}</Text>
+          {clickable && <View style={styles.ctaButton}>
+            <Text style={styles.ctaText}>{ad.cta_label || "Learn more"}</Text>
             <Ionicons
               name="arrow-forward"
               size={13}
               color="#FFFFFF"
               style={{ marginLeft: 4 }}
             />
-          </View>
+          </View>}
         </View>
       </Pressable>
     </View>
@@ -160,7 +206,7 @@ const styles = StyleSheet.create({
   },
   bannerImage: {
     width: "100%",
-    height: 160,
+    aspectRatio: 3,
     backgroundColor: "#24242E",
   },
   bottomBar: {

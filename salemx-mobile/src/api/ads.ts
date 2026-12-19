@@ -1,3 +1,4 @@
+import { readAccessToken } from "../auth/sessionManager";
 import { apiRequest } from "./client";
 import type {
   AdDeliveryItem,
@@ -28,6 +29,7 @@ export async function fetchAdDelivery(
       `/api/v1/ads/delivery?${params.toString()}`,
       {
         method: "GET",
+        token: readAccessToken(),
       },
     );
 
@@ -50,6 +52,7 @@ export async function recordAdEvent(
       "/api/v1/ads/events",
       {
         method: "POST",
+        token: readAccessToken(),
         body: input,
       },
     );
