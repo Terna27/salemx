@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import type { AdDeliveryItem } from "../types/ads.ts";
 import {
   MUSIC_AUDIO_AD_PLACEMENT,
+  audioBreakDue, skipWait,
   TRACKS_PER_AUDIO_AD,
   canCountNaturalTrackCompletion,
   computeAdTiming,
@@ -360,4 +361,17 @@ test("computes remaining seconds and Advertisement countdown formatting for 5-10
   });
   assert.equal(end.remainingSeconds, 0);
   assert.equal(formatRemainingAdTime(end.remainingSeconds), "0:00");
+});
+
+test("music breaks require eight minutes and respect rolling hour cap",()=>{
+  const now=5000000;
+  assert.equal(audioBreakDue(479999,[],now),false);
+  assert.equal(audioBreakDue(480000,[],now),true);
+  const recent=[1,2,3,4,5].map(i=>now-i*600000);
+  assert.equal(audioBreakDue(480000,recent,now),false);
+  assert.equal(audioBreakDue(480000,recent,now+600000),true);
+});
+
+test("skip unlocks after five seconds of playback",()=>{
+  assert.deepEqual([0,4999,5000,12000].map(skipWait),[5,1,0,0]);
 });

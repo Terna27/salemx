@@ -52,7 +52,7 @@ export function MiniPlayer({ onPress }: Props) {
       ? (currentPodcast?.title ?? "Salem-X Podcast")
       : (currentTrack?.artist_name ?? "Salem-X");
   const artworkURL = isAd
-    ? null
+    ? activeAd?.ad.companion_url ?? null
     : playableKind === "podcast"
       ? currentEpisode?.artwork_url || currentPodcast?.artwork_url
       : currentTrack?.image_url;
@@ -110,6 +110,7 @@ export function MiniPlayer({ onPress }: Props) {
           </View>
         </Pressable>
 
+        {activeAd && !activeAd.skipWaitSeconds && <Pressable accessibilityRole="button" accessibilityLabel="Skip advertisement" onPress={activeAd.skip} style={{padding:12}}><Text style={{color:colors.accentTurquoise}}>Skip ad</Text></Pressable>}
         {playbackError ? (
           <Pressable
             accessibilityLabel="Retry playback"

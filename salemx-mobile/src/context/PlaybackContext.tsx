@@ -1,3 +1,5 @@
+import { Linking } from "react-native";
+import { audioBreakDue, skipWait } from "../utils/musicAudioAds";
 import { AppState } from 'react-native';
 import { crossfadeGains, crossfadeDuration, validCrossfadeSeconds } from '../utils/crossfade';
 import type { AudioPlayer } from 'expo-audio';
@@ -314,8 +316,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const playbackInstanceIDRef = useRef(0);
   const countedInstanceIDRef = useRef(0);
   const seekDisqualifiedRef = useRef(false);
-  const prefetchedAdRef = useRef<{ ad: AdDeliveryItem; fetchedAt: number } | null>(null);
-  const prefetchInstanceIDRef = useRef(0);
+  const musicMS = useRef(0);
+  const breaks = useRef<number[]>([]);
+  const accountKey = useRef(user?.id);
+
   const adBreakGenerationRef = useRef(0);
   const adLoadTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const adPausedByUserRef = useRef(false);
@@ -702,7 +706,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const isAdEligibleNow = useCallback(
     () =>
-      isEligibleForMusicAudioAd({
+      audioBreakDue(musicMS.current, breaks.current, Date.now()) && isEligibleForMusicAudioAd({
         authStatus,
         premiumActive,
         premiumStatusKnown,
@@ -769,12 +773,8 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       void finishTrackedSession();
 
       let candidateAd: AdDeliveryItem | null = null;
-      const prefetched = prefetchedAdRef.current;
-      prefetchedAdRef.current = null;
-
-      if (prefetched && Date.now() - prefetched.fetchedAt < 5 * 60 * 1000) {
-        candidateAd = prefetched.ad;
-      } else {
+      // Recheck campaign eligibility at the boundary, including admin pauses.
+      {
         let fetchTimeout: ReturnType<typeof setTimeout> | undefined;
         try {
           const ads = await Promise.race([
@@ -1277,7 +1277,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
  cancelSleep();
     cancelAdBreak();
     completedTracksSinceAdRef.current = 0;
-    prefetchedAdRef.current = null;
+
     failedDataSaverByTrackRef.current.clear();
     activeStreamSelectionRef.current = null;
     invalidateRadio();
@@ -1330,6 +1330,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       }
 
       if (playerStatus.playing) {
+        if (playerStatus.duration > 30.5 || (playerStatus.duration > 0 && playerStatus.duration < 14.5) || playerStatus.currentTime >= 30) {
+          resumeAfterAdBreakRef.current();
+          return;
+        }
         if (activeBreak.isLoading) {
           clearAdLoadTimeout();
           const loadedBreak = { ...activeBreak, isLoading: false };
@@ -1339,6 +1343,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
         if (previousAdSample !== null) {
           const elapsedMS = Math.min(1500, Math.max(0, now - previousAdSample));
+          if (adPlayedMSRef.current === 0 && elapsedMS > 0) {
+            musicMS.current = 0;
+            breaks.current = [...breaks.current.filter(t => t > now - 3600000),now];
+          }
           adPlayedMSRef.current += elapsedMS;
         }
 
@@ -1361,11 +1369,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         }
       }
 
-      adLastSampleAtRef.current = now;
+      adLastSampleAtRef.current = playerStatus.playing ? now : null;
       return;
     }
 
     const previousSample = lastSampleAtRef.current;
+    if (previousSample !== null && playerStatus.playing && latestPlayingRef.current &&
+        playableKind === "music" && !partyModeRef.current && !premiumActive && !pendingAdTargetRef.current) {
+      musicMS.current += Math.min(1500, Math.max(0, now - previousSample));
+    }
 
     latestPositionMSRef.current = Math.max(
       0,
@@ -1484,49 +1496,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   }, [finishTrackedSession]);
 
   useEffect(() => {
-    if (
-      playableKind !== "music" ||
-      partyMode ||
-      activeAdBreakRef.current ||
-      pendingAdTargetRef.current ||
-      !currentTrack ||
-      completedTracksSinceAdRef.current < TRACKS_PER_AUDIO_AD - 1 ||
-      !isAdEligibleNow()
-    ) {
-      if (premiumActive) {
-        prefetchedAdRef.current = null;
-      }
-      return;
+    const changed = accountKey.current !== user?.id;
+    accountKey.current = user?.id;
+    if (changed || premiumActive) {
+      musicMS.current = 0;
+      completedTracksSinceAdRef.current = 0;
+      if (changed) breaks.current = [];
+      if (pendingAdTargetRef.current) resumeAfterAdBreakRef.current();
     }
-
-    if (prefetchInstanceIDRef.current === playbackInstanceIDRef.current) {
-      return;
-    }
-    prefetchInstanceIDRef.current = playbackInstanceIDRef.current;
-
-    let cancelled = false;
-    void fetchAdDelivery(MUSIC_AUDIO_AD_PLACEMENT, 5)
-      .then((ads) => {
-        if (cancelled || !isAdEligibleNow()) {
-          return;
-        }
-        const selected = selectEligibleAudioAdCreative(ads);
-        if (selected) {
-          prefetchedAdRef.current = { ad: selected, fetchedAt: Date.now() };
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    currentTrack,
-    isAdEligibleNow,
-    partyMode,
-    playableKind,
-    premiumActive,
-  ]);
+  }, [user?.id, premiumActive]);
 
   useEffect(() => {
     const didJustFinish = playerStatus.didJustFinish;
@@ -1788,6 +1766,21 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
     return {
       ad: activeAdBreak.ad,
+      skipWaitSeconds: skipWait(adPlayedMSRef.current),
+      skip: () => {
+        if (activeAdBreakRef.current?.breakID === activeAdBreak.breakID && !skipWait(adPlayedMSRef.current)) {
+          resumeAfterAdBreakRef.current();
+        }
+      },
+      openSponsor: () => {
+        const {ad,breakID} = activeAdBreak;
+        if (activeAdBreakRef.current?.breakID !== breakID || !/^https:\/\//i.test(ad.destination_url)) return;
+        void Linking.openURL(ad.destination_url).then(()=>recordAdEvent({
+          event_type:"click",campaign_id:ad.campaign_id,creative_id:ad.creative_id,
+          placement:MUSIC_AUDIO_AD_PLACEMENT,placement_id:ad.placement_id,
+          session_id:breakID,idempotency_key:"click_"+breakID,
+        })).catch(()=>{});
+      },
       isLoading: activeAdBreak.isLoading,
       ...timing,
     };

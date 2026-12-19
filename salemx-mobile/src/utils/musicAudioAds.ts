@@ -4,11 +4,22 @@ export const MUSIC_AUDIO_AD_PLACEMENT = "music_audio_interstitial";
 export const TRACKS_PER_AUDIO_AD = 3;
 export const MUSIC_AD_FETCH_TIMEOUT_MS = 3500;
 export const MUSIC_AD_LOAD_TIMEOUT_MS = 6000;
-export const MUSIC_AD_IMPRESSION_MIN_MS = 1000;
+export const MUSIC_AD_IMPRESSION_MIN_MS = 2000;
 export const SEEK_TO_END_THRESHOLD_SECONDS = 5;
 export const SEEK_TO_END_MIN_RATIO = 0.85;
 
+export function audioBreakDue(listenedMS:number, starts:number[], now:number):boolean {
+  return listenedMS >= 480000 && starts.filter(t => t > now - 3600000).length < 5;
+}
+
+export function skipWait(playedMS:number):number {
+  return Math.max(0, Math.ceil((5000-playedMS)/1000));
+}
+
 export type ActiveAdDisplayState = {
+  skipWaitSeconds: number;
+  skip: () => void;
+  openSponsor: () => void;
   ad: AdDeliveryItem;
   isLoading: boolean;
   positionSeconds: number;
