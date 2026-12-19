@@ -1,8 +1,10 @@
+import { phase } from '../../lib/campaignSchedule';
 import { useEffect, useState } from 'react';
 import { NavLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   createAdvertiserCampaign,
+  getAdvertiserCampaign,
   getAdvertisingPlans,
   getAdvertisingPlacements,
   uploadCreativeMedia,
@@ -50,6 +52,8 @@ export default function AdvertiserNewCampaignPage() {
   const { token, user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const renewal = searchParams.get('renew');
+  const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const preselectedPlanId = searchParams.get('plan_id');
 
   // Wizard step (1 to 4)
@@ -88,11 +92,28 @@ export default function AdvertiserNewCampaignPage() {
   useEffect(() => {
     let mounted = true;
     setIsLoadingMeta(true);
-    Promise.all([getAdvertisingPlans(), getAdvertisingPlacements()])
-      .then(([plansData, placementsData]) => {
+    Promise.all([getAdvertisingPlans(), getAdvertisingPlacements(),
+      renewal && token && /^[1-9][0-9]*$/.test(renewal)
+        ? getAdvertiserCampaign(renewal, token) : null])
+      .then(([plansData, placementsData, source]) => {
         if (!mounted) return;
         setPlans(plansData || []);
         setPlacements(placementsData || []);
+
+        if (renewal) {
+          if (!source || String(source.id) !== renewal ||
+              !['expired','completed'].includes(phase(source, Date.now()))) {
+            throw new Error('Only your own expired or completed campaigns can be renewed.');
+          }
+          setCampaignName(source.name);
+          setObjective(source.objective);
+          setSelectedPlanId(undefined);
+          setBudgetMajor('');
+          setSelectedPlacementIds(placementsData.filter(p => p.is_active &&
+            source.placements.some(old => old.id === p.id)).map(p => p.id));
+          setLoadedSource(renewal);
+          return;
+        }
 
         // Default placements: select active placements by default
         const activePlacementIds = (placementsData || [])
@@ -127,7 +148,7 @@ export default function AdvertiserNewCampaignPage() {
     return () => {
       mounted = false;
     };
-  }, [preselectedPlanId]);
+  }, [preselectedPlanId, renewal, token]);
 
   const handlePlanSelection = (planId: number | undefined) => {
     setSelectedPlanId(planId);
@@ -173,7 +194,15 @@ export default function AdvertiserNewCampaignPage() {
         setFormError('Please select at least one active advertising placement.');
         return false;
       }
-      if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
+      if (renewal && (!startDate || !endDate)) {
+        setFormError('Choose new start and end dates for this renewal.');
+        return false;
+      }
+      if (endDate && Date.parse(endDate) <= Date.now()) {
+        setFormError('Choose a future end date. Delivery ends at midnight UTC on that date.');
+        return false;
+      }
+      if (startDate && endDate && new Date(startDate) >= new Date(endDate)) {
         setFormError('End date must be after the start date.');
         return false;
       }
@@ -264,7 +293,9 @@ export default function AdvertiserNewCampaignPage() {
       {/* Title */}
       <div className="advertiser-page-title-row">
         <div>
-          <h1 className="advertiser-page-heading">Create New Campaign</h1>
+          <h1 className="advertiser-page-heading">{renewal ? 'Renew as a new campaign' : 'Create New Campaign'}</h1>
+          {renewal && <p>Review the copied name, objective and active placements. Choose a new budget,
+            schedule and creative. The original campaign, payments and analytics stay unchanged.</p>}
           <div className="advertiser-page-subheading">
             Configure your objective, budget, target placements, and creative assets.
           </div>
@@ -316,7 +347,7 @@ export default function AdvertiserNewCampaignPage() {
         </div>
       )}
 
-      {isLoadingMeta ? (
+      {renewal && !isLoadingMeta && loadedSource !== renewal ? null : isLoadingMeta ? (
         <div style={{ textAlign: 'center', padding: '60px 20px' }}>
           <div style={{ display: 'inline-block', width: 32, height: 32, border: '3px solid rgba(255, 94, 58, 0.2)', borderTopColor: '#FF5E3A', borderRadius: '50%', animation: 'adSpin 0.8s linear infinite' }} />
           <p style={{ marginTop: 12, color: 'var(--ad-text-muted)' }}>Loading campaign setup options...</p>
@@ -577,25 +608,25 @@ export default function AdvertiserNewCampaignPage() {
 
           <div className="ad-form-grid-2">
             <div className="ad-form-group">
-              <label className="ad-form-label">Flight Start Date (Optional)</label>
+              <label className="ad-form-label">Flight Start Date {renewal ? '(Required)' : '(Optional)'}</label>
               <input
                 type="date"
                 className="ad-form-input"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
               />
-              <div className="ad-form-hint">Leave blank to start immediately upon approval.</div>
+              <div className="ad-form-hint">{renewal ? 'Starts at midnight UTC, subject to approval and activation.' : 'Leave blank to start upon activation.'}</div>
             </div>
 
             <div className="ad-form-group">
-              <label className="ad-form-label">Flight End Date (Optional)</label>
+              <label className="ad-form-label">Flight End Date {renewal ? '(Required)' : '(Optional)'}</label>
               <input
                 type="date"
                 className="ad-form-input"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
               />
-              <div className="ad-form-hint">Leave blank for continuous run until budget depleted.</div>
+              <div className="ad-form-hint">Delivery ends at midnight UTC at the start of this date.</div>
             </div>
           </div>
 

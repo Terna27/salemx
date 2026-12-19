@@ -1,3 +1,5 @@
+import { phase, scheduleLabel } from '../../../lib/campaignSchedule';
+import { useCampaignClock } from '../../../lib/useCampaignClock';
 import { useEffect, useState, useCallback } from 'react';
 import AdminNav from '../../../components/admin/AdminNav';
 import AdminAdsNav from '../../../components/admin/AdminAdsNav';
@@ -23,7 +25,9 @@ function formatMoney(amountMinor: number, currency = 'NGN'): string {
 const STATUS_OPTIONS = [
   { value: '', label: 'All Statuses' },
   { value: 'pending_review', label: 'Pending Review' },
-  { value: 'active', label: 'Active' },
+  { value: 'active', label: 'Running' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'expired', label: 'Expired' },
   { value: 'approved', label: 'Approved' },
   { value: 'paused', label: 'Paused' },
   { value: 'draft', label: 'Draft' },
@@ -34,12 +38,13 @@ const STATUS_OPTIONS = [
 
 function statusBadgeTone(status: string): 'ok' | 'warn' | 'neutral' | 'danger' {
   switch (status) {
-    case 'active':
+    case 'running':
     case 'approved':
       return 'ok';
     case 'pending_review':
     case 'paused':
       return 'warn';
+    case 'expired':
     case 'rejected':
       return 'danger';
     default:
@@ -48,6 +53,7 @@ function statusBadgeTone(status: string): 'ok' | 'warn' | 'neutral' | 'danger' {
 }
 
 export default function AdminAdsCampaignsPage() {
+  const now = useCampaignClock();
   const { token } = useAuth();
   const [campaigns, setCampaigns] = useState<AdminCampaignSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -311,8 +317,8 @@ export default function AdminAdsCampaignsPage() {
                           </div>
                         </td>
                         <td>
-                          <AdminBadge tone={statusBadgeTone(c.status)}>
-                            {c.status.replace(/_/g, ' ')}
+                          <AdminBadge tone={statusBadgeTone(phase(c, now))}>
+                            {scheduleLabel(c, now)}
                           </AdminBadge>
                         </td>
                         <td style={{ fontSize: '0.82rem', color: 'var(--admin-text-muted, #94a3b8)' }}>
@@ -349,7 +355,7 @@ export default function AdminAdsCampaignsPage() {
                               </>
                             )}
 
-                            {c.status === 'active' && (
+                            {phase(c, now) !== 'expired' && c.status === 'active' && (
                               <button
                                 type="button"
                                 className="admin-btn sm danger"
@@ -360,14 +366,14 @@ export default function AdminAdsCampaignsPage() {
                               </button>
                             )}
 
-                            {c.status === 'paused' && (
+                            {phase(c, now) !== 'expired' && c.status === 'paused' && (
                               <button
                                 type="button"
                                 className="admin-btn sm primary"
                                 disabled={isSubmittingAction}
                                 onClick={() => handleApprove(c)}
                               >
-                                Resume
+                                Reapprove
                               </button>
                             )}
                           </div>
@@ -442,8 +448,8 @@ export default function AdminAdsCampaignsPage() {
 
                 <div>
                   <small style={{ color: 'var(--admin-text-muted, #94a3b8)', display: 'block' }}>Status & Verification</small>
-                  <AdminBadge tone={statusBadgeTone(selectedCampaign.status)}>
-                    {selectedCampaign.status.replace(/_/g, ' ')}
+                  <AdminBadge tone={statusBadgeTone(phase(selectedCampaign, now))}>
+                    {scheduleLabel(selectedCampaign, now)}
                   </AdminBadge>
                   {selectedCampaign.rejection_reason && (
                     <div style={{ color: 'var(--color-danger, #ef4444)', fontSize: '0.85rem', marginTop: 6 }}>

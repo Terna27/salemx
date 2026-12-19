@@ -29,7 +29,8 @@ func (r *AdminAdsRepository) GetOverview(ctx context.Context) (*models.AdminAdOv
 			(SELECT COUNT(*) FROM advertisers),
 			(SELECT COUNT(*) FROM ad_campaigns WHERE deleted_at IS NULL),
 			(SELECT COUNT(*) FROM ad_campaigns WHERE status = 'pending_review' AND deleted_at IS NULL),
-			(SELECT COUNT(*) FROM ad_campaigns WHERE status = 'active' AND deleted_at IS NULL),
+			(SELECT COUNT(*) FROM ad_campaigns WHERE status = 'active' AND deleted_at IS NULL
+              AND (start_date IS NULL OR start_date <= NOW()) AND (end_date IS NULL OR end_date >= NOW())),
 			(SELECT COALESCE(SUM(amount), 0) FROM ad_payments WHERE status = 'paid' AND metadata->>'domain'='live'),
 			(SELECT COUNT(*) FROM ad_payments WHERE status = 'pending'),
 			(SELECT COUNT(*) FROM ad_creatives WHERE moderation_status = 'approved'),
@@ -53,6 +54,12 @@ func (r *AdminAdsRepository) GetOverview(ctx context.Context) (*models.AdminAdOv
 	return &ov, nil
 }
 
+// Match delivery boundaries without rewriting workflow states or historical rows.
+const campaignScheduleFilter = `($1 = '' OR $1 = CASE
+    WHEN c.status IN ('active','approved','paused') AND c.end_date < NOW() THEN 'expired'
+    WHEN c.status = 'active' AND c.start_date > NOW() THEN 'scheduled'
+    ELSE c.status::text END)`
+
 // ListCampaigns returns paginated campaigns for admin review with advertiser and funding details.
 func (r *AdminAdsRepository) ListCampaigns(ctx context.Context, status string, search string, limit, offset int) ([]models.AdminCampaignSummary, int, error) {
 	if limit <= 0 {
@@ -72,7 +79,7 @@ func (r *AdminAdsRepository) ListCampaigns(ctx context.Context, status string, s
 		FROM ad_campaigns c
 		JOIN advertisers a ON c.advertiser_id = a.id
 		WHERE c.deleted_at IS NULL
-		  AND ($1 = '' OR c.status = $1)
+		  AND ` + campaignScheduleFilter + `
 		  AND ($2 = '' OR c.name ILIKE $2 OR a.display_name ILIKE $2 OR a.contact_email ILIKE $2)
 	`
 	var total int
@@ -108,7 +115,7 @@ func (r *AdminAdsRepository) ListCampaigns(ctx context.Context, status string, s
 			GROUP BY campaign_id
 		) pl ON pl.campaign_id = c.id
 		WHERE c.deleted_at IS NULL
-		  AND ($1 = '' OR c.status = $1)
+		  AND ` + campaignScheduleFilter + `
 		  AND ($2 = '' OR c.name ILIKE $2 OR a.display_name ILIKE $2 OR a.contact_email ILIKE $2)
 		ORDER BY c.created_at DESC
 		LIMIT $3 OFFSET $4
