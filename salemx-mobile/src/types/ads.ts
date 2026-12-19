@@ -8,6 +8,7 @@ export type AdDeliveryItem = {
   media_type: "image" | "video" | "audio";
   mime_type: string;
   media_url: string;
+  companion_url?: string;
   width?: number | null;
   height?: number | null;
   duration_seconds?: number | null;

@@ -1,3 +1,4 @@
+import { Dimensions } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -487,6 +488,7 @@ export function ReelCard({
     getDurationMS,
   });
 
+  const adFrame = useRef<View>(null);
   const hasRecordedImpression = useRef(false);
 
   useEffect(() => {
@@ -500,26 +502,53 @@ export function ReelCard({
       return;
     }
 
-    const timer = setTimeout(() => {
-      if (hasRecordedImpression.current) return;
-      hasRecordedImpression.current = true;
-      const idempotencyKey = `imp-reel-${item.ad!.campaign_id}-${item.ad!.creative_id}-${Date.now()}`;
-      void recordAdEvent({
-        campaign_id: item.ad!.campaign_id,
-        creative_id: item.ad!.creative_id,
-        placement: item.ad!.placement || "reels_feed_video",
-        placement_id: item.ad!.placement_id,
-        event_type: "impression",
-        idempotency_key: idempotencyKey,
-        visibility_percentage: 100,
-        duration_ms: 1000,
-      }).catch(() => {});
-    }, 1000);
+    if (manuallyPaused || appState !== "active") return;
+    let started = 0;
+    let last = 0;
+    let generation = 0;
+    const timer = setInterval(() => {
+      const sample = ++generation;
+      if (!player.playing || player.status !== "readyToPlay") {
+        started = 0;
+        return;
+      }
+      adFrame.current?.measureInWindow((x, y, w, h) => {
+        if (sample !== generation) return;
+        const window = Dimensions.get("window");
+        const dx = Math.max(0, Math.min(window.width, x + w) - Math.max(0, x));
+        const dy = Math.max(0, Math.min(window.height, y + h) - Math.max(0, y));
+        const percent = w > 0 && h > 0 ? 100 * dx * dy / (w * h) : 0;
+        const now = performance.now();
+        if (now - last > 500) started = 0;
+        last = now;
+        if (!(percent >= 50) || !player.playing) {
+          started = 0;
+          return;
+        }
+        if (!started) started = now;
+        if (now - started < 2000) return;
+        clearInterval(timer);
+        if (hasRecordedImpression.current) return;
+        hasRecordedImpression.current = true;
+        const idempotencyKey = `imp-reel-${item.ad!.campaign_id}-${item.ad!.creative_id}-${Date.now()}`;
+        void recordAdEvent({
+          campaign_id: item.ad!.campaign_id,
+          creative_id: item.ad!.creative_id,
+          placement: item.ad!.placement || "reels_feed_video",
+          placement_id: item.ad!.placement_id,
+          event_type: "impression",
+          idempotency_key: idempotencyKey,
+          visibility_percentage: Math.min(100, Math.floor(percent)),
+          duration_ms: Math.floor(now - started),
+        }).catch(() => {});
+      });
+    }, 200);
 
     return () => {
-      clearTimeout(timer);
+      generation++;
+      clearInterval(timer);
     };
-  }, [active, item.ad, item.is_sponsored, screenFocused]);
+  }, [active, item.ad, item.is_sponsored, manuallyPaused, appState, player, screenFocused]);
 
   useEffect(() => {
     if (!active || !screenFocused) {
@@ -605,7 +634,7 @@ export function ReelCard({
   };
 
   return (
-    <View style={[styles.container, { height }]}>
+    <View ref={adFrame} collapsable={!item.is_sponsored} style={[styles.container, { height }]}>
       {/* SalemxLetterboxVideoRegion: top 15%, video 63%, bottom 22%. */}
       <View style={[styles.videoRegion, keyboardHeight > 0 && {
         bottom: keyboardHeight + height * 0.08,
