@@ -1009,6 +1009,12 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </>
         ) : null}
 
+        {!premiumActive && adBanner && (
+          <View style={styles.bannerRow}>
+            <MusicFeedAdBanner key={adBanner.ad_id} ad={adBanner} viewport={feedRef} />
+          </View>
+        )}
+
         {/* HOME COLLECTIONS GRID */}
         <HomeCollectionCards
           onPlaylists={() => {
@@ -1114,10 +1120,6 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
             }}
           />
         ) : null}
-
-        {!premiumActive && adBanner && (
-          <MusicFeedAdBanner key={adBanner.ad_id} ad={adBanner} viewport={feedRef} />
-        )}
 
         {/* D. POPULAR ARTISTS SECTION */}
         {discovery.popular_artists.length > 0 ? (
@@ -1246,6 +1248,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: SCREEN_TOP_PADDING,
     paddingBottom: 120,
+  },
+
+  bannerRow: {
+    // Cancel the feed gutter so the banner is sized against the full viewport.
+    marginHorizontal: -spacing.lg,
+    alignItems: "center",
   },
 
   homeSwipeSurface: {

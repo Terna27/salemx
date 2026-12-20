@@ -22,6 +22,7 @@ type Props = {
 export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
   const focused = useIsFocused();
   const image = useRef<View>(null);
+  const [aspectRatio, setAspectRatio] = React.useState(3);
   const [loaded, setLoaded] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const [sessionId] = React.useState(
@@ -137,10 +138,15 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
       >
         <View ref={image} collapsable={false}>
           <Image
-            onLoad={() => setLoaded(true)}
+            onLoad={({ nativeEvent: { source } }) => {
+              if (source?.width > 0 && source.height > 0) {
+                setAspectRatio(source.width / source.height);
+              }
+              setLoaded(true);
+            }}
             onError={() => setFailed(true)}
             source={{ uri: ad.media_url }}
-            style={styles.bannerImage}
+            style={[styles.bannerImage, { aspectRatio }]}
             resizeMode="contain"
           />
         </View>
@@ -167,13 +173,11 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
 
 const styles = StyleSheet.create({
   container: {
-    marginHorizontal: 16,
+    width: "96%",
     marginVertical: 14,
     borderRadius: 14,
     backgroundColor: "#1B1B22",
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.08)",
   },
   headerRow: {
     flexDirection: "row",
@@ -206,7 +210,6 @@ const styles = StyleSheet.create({
   },
   bannerImage: {
     width: "100%",
-    aspectRatio: 3,
     backgroundColor: "#24242E",
   },
   bottomBar: {
