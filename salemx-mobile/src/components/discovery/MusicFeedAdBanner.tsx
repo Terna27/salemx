@@ -7,6 +7,9 @@ import {
   StyleSheet,
   Linking,
   AppState,
+  AccessibilityInfo,
+  Animated,
+  Easing,
   type ScrollView,
 } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
@@ -14,30 +17,138 @@ import { Ionicons } from "@expo/vector-icons";
 import type { AdDeliveryItem } from "../../types/ads";
 import { recordAdEvent } from "../../api/ads";
 
+import { bannerRound, BANNER_TIME_MS, visibleDelta } from "../../utils/bannerRotation";
+
 type Props = {
+  ads: AdDeliveryItem[];
+  viewport: React.RefObject<ScrollView | null>;
+};
+
+export const MusicFeedAdBanner: React.FC<Props> = ({ ads, viewport }) => {
+  const [round, setRound] = React.useState(() => bannerRound(ads));
+  const [selected, setSelected] = React.useState(round[0]);
+  const index = Math.max(0, round.indexOf(selected));
+  const seen = useRef(new Set<number>());
+  const ad = round[index];
+  const following = React.useMemo(
+    () => index + 1 < round.length ? round : bannerRound(round, ad),
+    [round, index, ad],
+  );
+  const nextIndex = index + 1 < round.length ? index + 1 : 0;
+  const next = round.length > 1 ? following[nextIndex] : undefined;
+  const [ready, setReady] = React.useState<AdDeliveryItem | null>(null);
+  const [moving, setMoving] = React.useState(false);
+  const [width, setWidth] = React.useState(0);
+  const [heights, setHeights] = React.useState<Record<number, number>>({});
+  const [reduceMotion, setReduceMotion] = React.useState(false);
+  // Replace the offset on promotion so the incoming card stays at x=0.
+  const progress = React.useMemo(() => new Animated.Value(0), [ad]);
+  useEffect(() => {
+    let live = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
+      if (live) setReduceMotion(value);
+    });
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
+    return () => { live = false; sub.remove(); };
+  }, []);
+
+  const advance = React.useCallback(() => setMoving(true), []);
+  const skip = React.useCallback((failed: AdDeliveryItem) => {
+    setMoving(false);
+    setRound(items => items.filter(item => item !== failed));
+  }, []);
+  const measure = React.useCallback((id: number, height: number) => {
+    setHeights(old => old[id] === height ? old : { ...old, [id]: height });
+  }, []);
+
+  useEffect(() => {
+    if (!moving) return;
+    const animation = Animated.timing(progress, {
+      toValue: 1,
+      duration: reduceMotion ? 0 : 480,
+      easing: Easing.inOut(Easing.cubic),
+      // Interpolate the feed height alongside translation for mixed image ratios.
+      useNativeDriver: false,
+    });
+    animation.start(({ finished }) => {
+      if (!finished) return;
+      setRound(following);
+      setSelected(following[nextIndex]);
+      setReady(null);
+      setMoving(false);
+    });
+    return () => animation.stop();
+  }, [moving, progress, reduceMotion, following, nextIndex]);
+
+  if (!ad) return null;
+  const from = heights[ad.creative_id];
+  const to = next && heights[next.creative_id];
+  const height = moving && from && to
+    ? progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] })
+    : undefined;
+  const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [0, -width] });
+  return (
+    <Animated.View style={[styles.container, { height }]}
+      onLayout={event => setWidth(event.nativeEvent.layout.width)}
+      pointerEvents={moving ? "none" : "auto"}>
+      <Animated.View style={{ transform: [{ translateX }], flexShrink: 0 }}>
+        {(next ? [ad, next] : [ad]).map(item => (
+          <BannerSlide key={item.creative_id} ad={item} viewport={viewport}
+            incoming={item !== ad} active={item === ad && !moving}
+            onReady={setReady} measure={measure} seen={seen.current}
+            advance={next && ready === next && width && from && to ? advance : undefined}
+            skip={skip} />
+        ))}
+      </Animated.View>
+    </Animated.View>
+  );
+};
+
+type SlideProps = {
+  incoming: boolean;
+  active: boolean;
+  onReady: (ad: AdDeliveryItem) => void;
+  measure: (id: number, height: number) => void;
+  seen: Set<number>;
+  advance?: () => void;
+  skip: (ad: AdDeliveryItem) => void;
   ad: AdDeliveryItem;
   viewport: React.RefObject<ScrollView | null>;
 };
 
-export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
+const BannerSlide: React.FC<SlideProps> = ({
+  ad, viewport, seen, advance, skip, incoming, active, onReady, measure,
+}) => {
   const focused = useIsFocused();
   const image = useRef<View>(null);
   const [aspectRatio, setAspectRatio] = React.useState(3);
   const [loaded, setLoaded] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+
+  const elapsed = useRef(0);
   const [sessionId] = React.useState(
     () => `banner_${Date.now()}_${Math.random().toString(36).slice(2)}`,
   );
-  const recorded = useRef(false);
+  useEffect(() => {
+    if (loaded) return;
+    const timeout = setTimeout(() => skip(ad), 15_000);
+    return () => clearTimeout(timeout);
+  }, [loaded, skip, ad]);
 
   useEffect(() => {
-    if (!focused || !loaded || failed || recorded.current) return;
+    if (incoming) elapsed.current = 0;
+    if (loaded && incoming) onReady(ad);
+  }, [loaded, incoming, onReady, ad]);
+
+  useEffect(() => {
+    if (!active || !focused || !loaded || (!advance && seen.has(ad.campaign_id))) return;
     let start = 0;
     let last = 0;
+
     let generation = 0;
     let pending = false;
     const reset = () => {
       generation++;
+      last = 0;
       pending = false;
       start = 0;
     };
@@ -49,7 +160,7 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
         reset();
         return;
       }
-      if (pending || recorded.current) return;
+      if (pending) return;
       pending = true;
       const current = generation;
       feed.measureInWindow((left, top, width, height) => {
@@ -61,16 +172,23 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
           const dy = Math.max(0, Math.min(top + height, y + h) - Math.max(top, y));
           const percent = w > 0 && h > 0 ? 100 * dx * dy / (w * h) : 0;
           const now = Date.now();
-          if (now - last > 500) start = 0;
-          last = now;
           if (!(percent >= 50)) {
-            start = 0;
+            last = start = 0;
             return;
           }
-          if (!start) start = now;
-          if (now - start < 1000) return;
-          recorded.current = true;
-          clearInterval(timer);
+          const delta = visibleDelta(last, now);
+          if (!delta) start = now;
+          last = now;
+          elapsed.current += delta;
+          if (advance && elapsed.current >= BANNER_TIME_MS) {
+            clearInterval(timer);
+            advance();
+            return;
+          }
+          // All slides for a campaign share one viewable exposure per batch.
+          if (seen.has(ad.campaign_id) || now - start < 1000) return;
+          seen.add(ad.campaign_id);
+          if (!advance) clearInterval(timer);
           void recordAdEvent({
             campaign_id: ad.campaign_id,
             creative_id: ad.creative_id,
@@ -92,9 +210,9 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
       clearInterval(timer);
       subscription.remove();
     };
-  }, [ad, focused, loaded, failed, sessionId, viewport]);
+  }, [active, ad, focused, loaded, advance, seen, sessionId, viewport]);
 
-  if (failed || ad.media_type !== "image" || !ad.media_url) return null;
+
   const clickable = /^https?:\/\/[^\s]+$/i.test(ad.destination_url?.trim() || "");
   const handlePress = () => {
     if (!ad.destination_url) return;
@@ -116,7 +234,10 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={incoming ? styles.incoming : styles.slide}
+      onLayout={event => measure(ad.creative_id, event.nativeEvent.layout.height)}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
       <View style={styles.headerRow}>
         <View style={styles.sponsoredBadge}>
           <Text style={styles.sponsoredText}>Sponsored</Text>
@@ -127,7 +248,7 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
       </View>
 
       <Pressable
-        disabled={!clickable || !loaded}
+        disabled={!active || !clickable || !loaded}
         accessibilityRole={clickable ? "link" : "image"}
         accessibilityLabel={`Advertisement for ${ad.name}`}
         onPress={handlePress}
@@ -144,7 +265,7 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
               }
               setLoaded(true);
             }}
-            onError={() => setFailed(true)}
+            onError={() => skip(ad)}
             source={{ uri: ad.media_url }}
             style={[styles.bannerImage, { aspectRatio }]}
             resizeMode="contain"
@@ -172,6 +293,8 @@ export const MusicFeedAdBanner: React.FC<Props> = ({ ad, viewport }) => {
 };
 
 const styles = StyleSheet.create({
+  slide: { width: "100%" },
+  incoming: { position: "absolute", top: 0, left: "100%", width: "100%" },
   container: {
     width: "96%",
     marginVertical: 14,

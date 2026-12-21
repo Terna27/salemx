@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   AccessibilityInfo,
+  AppState,
   Animated,
   Easing,
   Linking,
@@ -223,18 +224,28 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     useState<PublicHomePromotions>(emptyPromotions);
   const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
 
-  const [adBanner, setAdBanner] = useState<AdDeliveryItem | null>(null);
+  const [bannerBatch, setBannerBatch] = useState<{ ads: AdDeliveryItem[]; id: number } | null>(null);
   const feedRef = useRef<ScrollView>(null);
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      setAdBanner(null);
+      setBannerBatch(null);
       if (!premiumActive) {
-        void fetchAdDelivery("music_feed_banner", 1).then(([item]) => {
-          if (!cancelled && item?.media_type === "image" && item.media_url) {
-            setAdBanner(item);
-          }
-        });
+        let pending = false;
+        const refresh = () => {
+          if (pending || AppState.currentState === "background") return;
+          pending = true;
+          void fetchAdDelivery("music_feed_banner", 20).then(items => {
+            pending = false;
+            if (!cancelled) setBannerBatch({ ads: items, id: Date.now() });
+          });
+        };
+        refresh();
+        const timer = setInterval(refresh, 5 * 60_000);
+        return () => {
+          cancelled = true;
+          clearInterval(timer);
+        };
       }
       return () => { cancelled = true; };
     }, [premiumActive]),
@@ -1009,9 +1020,9 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </>
         ) : null}
 
-        {!premiumActive && adBanner && (
+        {!premiumActive && bannerBatch && bannerBatch.ads.length > 0 && (
           <View style={styles.bannerRow}>
-            <MusicFeedAdBanner key={adBanner.ad_id} ad={adBanner} viewport={feedRef} />
+            <MusicFeedAdBanner key={bannerBatch.id} ads={bannerBatch.ads} viewport={feedRef} />
           </View>
         )}
 
