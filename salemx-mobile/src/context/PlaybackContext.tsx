@@ -1,5 +1,5 @@
 import { Linking } from "react-native";
-import { audioBreakDue, skipWait } from "../utils/musicAudioAds";
+import { audioBreakDue, skipWait, shouldRecoverAudioAd } from "../utils/musicAudioAds";
 import { AppState } from 'react-native';
 import { crossfadeGains, crossfadeDuration, validCrossfadeSeconds } from '../utils/crossfade';
 import type { AudioPlayer } from 'expo-audio';
@@ -745,19 +745,32 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const resumeAfterAdBreakRef = useRef(resumeAfterAdBreak);
   resumeAfterAdBreakRef.current = resumeAfterAdBreak;
 
+  const adBuffering = useRef(false);
   const armAdLoadTimeout = useCallback((breakGen: number) => {
     clearAdLoadTimeout();
-    adLoadTimeoutRef.current = setTimeout(() => {
-      if (
-        adBreakGenerationRef.current !== breakGen ||
-        !activeAdBreakRef.current?.isLoading ||
-        adPausedByUserRef.current
-      ) {
-        return;
-      }
-      resumeAfterAdBreakRef.current();
+    const timer = setTimeout(() => {
+      if (adLoadTimeoutRef.current !== timer) return;
+      adLoadTimeoutRef.current = null;
+      const current = activeAdBreakRef.current;
+      if (shouldRecoverAudioAd(
+        breakGen, adBreakGenerationRef.current, adPausedByUserRef.current,
+        Boolean(current), Boolean(current?.isLoading), adBuffering.current,
+      )) resumeAfterAdBreakRef.current();
     }, MUSIC_AD_LOAD_TIMEOUT_MS);
+    adLoadTimeoutRef.current = timer;
   }, [clearAdLoadTimeout]);
+
+  // Start one deadline per continuous buffering interval, not per status tick.
+  useEffect(() => {
+    adBuffering.current = playerStatus.isBuffering;
+    if (!activeAdBreak || activeAdBreak.isLoading ||
+        activeAdBreakRef.current?.breakID !== activeAdBreak.breakID) return;
+    if (playerStatus.isBuffering && !adPausedByUserRef.current) {
+      armAdLoadTimeout(adBreakGenerationRef.current);
+    } else {
+      clearAdLoadTimeout();
+    }
+  }, [activeAdBreak, playerStatus.isBuffering, armAdLoadTimeout, clearAdLoadTimeout]);
 
   const startAdBreak = useCallback(
     async (target: PendingAdResumeTarget) => {
@@ -808,7 +821,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       const adState = {
         ad: candidateAd,
         breakID,
-        isLoading: !adPausedByUserRef.current,
+        isLoading: true,
       };
       activeAdBreakRef.current = adState;
       setActiveAdBreak(adState);
@@ -975,7 +988,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     invalidateRadio();
     if (activeAdBreakRef.current || pendingAdTargetRef.current) {
       adPausedByUserRef.current = false;
-      if (activeAdBreakRef.current?.isLoading) {
+      if (activeAdBreakRef.current?.isLoading || (activeAdBreakRef.current && adBuffering.current)) {
         armAdLoadTimeout(adBreakGenerationRef.current);
       }
       if (activeAdBreakRef.current) {
@@ -1017,7 +1030,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         player.pause();
       } else {
         adPausedByUserRef.current = false;
-        if (activeAdBreakRef.current?.isLoading) {
+        if (activeAdBreakRef.current?.isLoading || (activeAdBreakRef.current && adBuffering.current)) {
           armAdLoadTimeout(adBreakGenerationRef.current);
         }
         if (activeAdBreakRef.current) {
@@ -1791,10 +1804,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           session_id:breakID,idempotency_key:"click_"+breakID,
         })).catch(()=>{});
       },
-      isLoading: activeAdBreak.isLoading,
+      isLoading: activeAdBreak.isLoading || playerStatus.isBuffering,
       ...timing,
     };
-  }, [activeAdBreak, playerStatus.currentTime, playerStatus.duration]);
+  }, [activeAdBreak, playerStatus.currentTime, playerStatus.duration, playerStatus.isBuffering]);
 
   const playbackError = activeAd
     ? null

@@ -1,3 +1,4 @@
+import { canServeAds } from "../utils/musicAudioAds";
 import {
   useFocusEffect,
   useIsFocused,
@@ -138,9 +139,10 @@ function interleaveAdsIntoFeed(
 }
 
 export function ReelsScreen() {
-  const {active} = usePremium();
-  const {user} = useAuth();
-  return <ReelsFeed key={String(user?.id)+String(active)} adFree={active} />;
+  const { active, status: premiumStatus } = usePremium();
+  const { user, status } = useAuth();
+  const adFree = !canServeAds(status, active, premiumStatus !== null);
+  return <ReelsFeed key={String(user?.id) + String(adFree)} adFree={adFree} />;
 }
 
 function ReelsFeed({adFree}: {adFree:boolean}) {

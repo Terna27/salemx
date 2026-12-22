@@ -1,3 +1,4 @@
+import { canServeAds } from "../utils/musicAudioAds";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -219,10 +220,11 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     ListeningHistoryItem[]
   >([]);
 
-  const {active: premiumActive} = usePremium();
+  const { active, status: premiumStatus } = usePremium();
+  const adsAllowed = canServeAds(authStatus, active, premiumStatus !== null);
   const [allHomePromotions, setHomePromotions] =
     useState<PublicHomePromotions>(emptyPromotions);
-  const homePromotions = premiumActive ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
+  const homePromotions = !adsAllowed ? {after_new_music: allHomePromotions.after_new_music.filter(item => !item.content_type.endsWith("_AD")),after_new_releases: allHomePromotions.after_new_releases.filter(item => !item.content_type.endsWith("_AD"))} : allHomePromotions;
 
   const [bannerBatch, setBannerBatch] = useState<{ ads: AdDeliveryItem[]; id: number } | null>(null);
   const feedRef = useRef<ScrollView>(null);
@@ -230,7 +232,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     useCallback(() => {
       let cancelled = false;
       setBannerBatch(null);
-      if (!premiumActive) {
+      if (adsAllowed) {
         let pending = false;
         const refresh = () => {
           if (pending || AppState.currentState === "background") return;
@@ -248,7 +250,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
         };
       }
       return () => { cancelled = true; };
-    }, [premiumActive]),
+    }, [adsAllowed, user?.id]),
   );
 
   const [charts, setCharts] = useState<ChartsResult | null>(null);
@@ -1020,7 +1022,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </>
         ) : null}
 
-        {!premiumActive && bannerBatch && bannerBatch.ads.length > 0 && (
+        {adsAllowed && bannerBatch && bannerBatch.ads.length > 0 && (
           <View style={styles.bannerRow}>
             <MusicFeedAdBanner key={bannerBatch.id} ads={bannerBatch.ads} viewport={feedRef} />
           </View>
