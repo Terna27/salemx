@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { AdDeliveryItem } from "../types/ads.ts";
 import {
   MUSIC_AUDIO_AD_PLACEMENT,
-  audioBreakDue, skipWait,
+  audioBreakDue, skipWait, canServeAds, shouldRecoverAudioAd,
   TRACKS_PER_AUDIO_AD,
   canCountNaturalTrackCompletion,
   computeAdTiming,
@@ -393,4 +393,24 @@ test('audio selection enforces placement, HTTPS and duration limits', () => {
     assert.equal(selectEligibleAudioAdCreative([{...ad, placement: 'reels_feed_video'}]), null);
     assert.equal(selectEligibleAudioAdCreative([{...ad, media_url: 'http://example.com/a.mp3'}]), null);
   }
+});
+
+test("all ad surfaces wait for authentication and signed-in Premium checks", () => {
+  assert.equal(canServeAds("restoring", false, true), false);
+  assert.equal(canServeAds("authenticated", false, false), false);
+  assert.equal(canServeAds("authenticated", true, true), false);
+  assert.equal(canServeAds("authenticated", false, true), true);
+  assert.equal(canServeAds("unauthenticated", false, false), true);
+});
+
+test("audio deadline recovers initial load and later buffering only", () => {
+  assert.equal(shouldRecoverAudioAd(2, 2, false, true, true, false), true);
+  assert.equal(shouldRecoverAudioAd(2, 2, false, true, false, true), true);
+  assert.equal(shouldRecoverAudioAd(2, 2, false, true, false, false), false);
+});
+
+test("audio deadline respects pause, cancellation and replacement", () => {
+  assert.equal(shouldRecoverAudioAd(2, 2, true, true, false, true), false);
+  assert.equal(shouldRecoverAudioAd(2, 2, false, false, false, true), false);
+  assert.equal(shouldRecoverAudioAd(2, 3, false, true, true, false), false);
 });

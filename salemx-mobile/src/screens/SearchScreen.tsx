@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -23,6 +22,8 @@ import { searchCatalog } from "../api/search";
 
 import { Screen } from "../components/layout/Screen";
 
+import { HorizontalCarousel } from "../components/discovery/HorizontalCarousel";
+
 import { MoodFeatureCard } from "../components/discovery/MoodFeatureCard";
 
 import { ReleaseCard } from "../components/music/ReleaseCard";
@@ -30,6 +31,7 @@ import { ReleaseCard } from "../components/music/ReleaseCard";
 import { TrackCard } from "../components/music/TrackCard";
 
 import { EmptyState, ErrorState, LoadingState } from "../components/states";
+import { formatDisplayLabel } from "../utils/displayLabels";
 
 import { usePlayTrackQueue } from "../hooks/usePlayTrackQueue";
 
@@ -138,7 +140,7 @@ function TrackResult({
 
         {track.genre ? (
           <Text numberOfLines={1} style={styles.resultMeta}>
-            {track.genre}
+            {formatDisplayLabel(track.genre)}
           </Text>
         ) : null}
       </View>
@@ -658,29 +660,28 @@ export function SearchScreen() {
             <View>
               <Text style={styles.sectionTitle}>Trending now</Text>
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.horizontalList}
-              >
-                {discovery.trending_tracks.map((track) => (
-                  <TrackCard
-                    key={track.id}
-                    track={track}
-                    onPress={() => {
-                      playTrackQueue({
-                        track,
-                        queue: discovery.trending_tracks,
-                        source: {
-                          type: "search",
-                          id: "trending",
-                          title: "Trending now",
-                        },
-                      });
-                    }}
-                  />
-                ))}
-              </ScrollView>
+              <HorizontalCarousel contentContainerStyle={styles.carouselContent}>
+                {(cardWidth) =>
+                  discovery.trending_tracks.map((track) => (
+                    <TrackCard
+                      key={track.id}
+                      track={track}
+                      width={cardWidth}
+                      onPress={() => {
+                        playTrackQueue({
+                          track,
+                          queue: discovery.trending_tracks,
+                          source: {
+                            type: "search",
+                            id: "trending",
+                            title: "Trending now",
+                          },
+                        });
+                      }}
+                    />
+                  ))
+                }
+              </HorizontalCarousel>
             </View>
           ) : null}
 
@@ -688,23 +689,22 @@ export function SearchScreen() {
             <View>
               <Text style={styles.sectionTitle}>New releases</Text>
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.horizontalList}
-              >
-                {discovery.new_releases.map((release) => (
-                  <ReleaseCard
-                    key={release.id}
-                    release={release}
-                    onPress={() => {
-                      navigation.navigate("ReleaseDetails", {
-                        releaseID: release.id,
-                      });
-                    }}
-                  />
-                ))}
-              </ScrollView>
+              <HorizontalCarousel contentContainerStyle={styles.carouselContent}>
+                {(cardWidth) =>
+                  discovery.new_releases.map((release) => (
+                    <ReleaseCard
+                      key={release.id}
+                      release={release}
+                      width={cardWidth}
+                      onPress={() => {
+                        navigation.navigate("ReleaseDetails", {
+                          releaseID: release.id,
+                        });
+                      }}
+                    />
+                  ))
+                }
+              </HorizontalCarousel>
             </View>
           ) : null}
 
@@ -866,10 +866,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxxl,
   },
 
-  horizontalList: {
-    gap: spacing.md,
+  carouselContent: {
     paddingTop: spacing.md,
-    paddingRight: spacing.lg,
   },
 
   recentSearchHeader: {

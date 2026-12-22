@@ -34,6 +34,7 @@ export type RootStackParamList = {
   HomeCollection: {
     collection: "releases" | "music" | "trending";
   };
+  Charts: undefined;
   LoginGate: {
     message?: string;
   };
@@ -76,7 +77,13 @@ export type RootStackParamList = {
   ReelSocialList: { userID: number; kind: "followers" | "following"; name?: string };
   ReelFollowNotifications: undefined;
   Reels: undefined;
-  CreateReel: { draftId?: string } | undefined;
+  CreateReel:
+    | {
+        draftId?: string;
+        initialTrack?: import("../types/music").MusicTrack;
+        initialTrackId?: number;
+      }
+    | undefined;
   ReelDrafts: undefined;
   MyReels: undefined;
   Profile: undefined;

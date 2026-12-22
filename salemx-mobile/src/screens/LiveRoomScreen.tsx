@@ -24,11 +24,21 @@ import {
 } from "../api/podcasts";
 import { APIError } from "../api/errors";
 import { PlatformBrand } from "../components/layout/PlatformBrand";
+import { useScreenTopSpacing } from "../components/layout/Screen";
+import { LiveMicrophoneIndicator } from "../components/live/LiveMicrophoneIndicator";
+import { VoiceClarityControl } from "../components/live/VoiceClarityControl";
 import { useAuth } from "../context/AuthContext";
 import { usePlayback } from "../context/PlaybackContext";
 import { LiveAudioRoom, type LiveAudienceMember } from "../live/liveAudioRoom";
+import type { VoiceClarityState } from "../live/voiceClarity";
+import {
+  resetHostLiveMicState,
+  updateHostLiveMicState,
+} from "../live/micLevel";
+import { cancelHostLiveReminder } from "../notifications/hostLiveReminders";
 import type { RootStackParamList } from "../navigation/types";
 import { colors, radius, spacing } from "../theme";
+import { resolveLiveJoinErrorMessage } from "../utils/reelsLiveIntegration";
 
 type RouteProps = NativeStackScreenProps<
   RootStackParamList,
@@ -60,11 +70,12 @@ function messageFromError(error: unknown) {
 }
 
 export function LiveRoomScreen() {
+  const topPadding = useScreenTopSpacing();
   const route = useRoute<RouteProps>();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
-  const { status: authStatus } = useAuth();
+  const { status: authStatus, user } = useAuth();
   const { pause } = usePlayback();
 
   const {
@@ -93,6 +104,10 @@ export function LiveRoomScreen() {
     sessionStatus,
   );
   const [muted, setMuted] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [voiceClarityState, setVoiceClarityState] = useState<VoiceClarityState>(
+    () => roomRef.current!.getVoiceClarityState(),
+  );
 
   const [participants, setParticipants] = useState(0);
 
@@ -112,7 +127,11 @@ export function LiveRoomScreen() {
     setParticipants(0);
     setAudience([]);
     setMuted(false);
-  }, []);
+    setMicLevel(0);
+    if (host) {
+      resetHostLiveMicState(sessionID);
+    }
+  }, [host, sessionID]);
 
   useEffect(() => {
     return () => {
@@ -209,6 +228,13 @@ export function LiveRoomScreen() {
       }
 
       if (host) {
+        updateHostLiveMicState({
+          sessionId: sessionID,
+          status: "connecting",
+          muted: false,
+          level: 0,
+        });
+
         const permission = await requestRecordingPermissionsAsync();
 
         if (!permission.granted) {
@@ -222,7 +248,20 @@ export function LiveRoomScreen() {
         await room.connect(token, {
           onParticipantsChanged: setParticipants,
           onAudienceChanged: setAudience,
+          onLocalMicStateChanged: (micState) => {
+            setMicLevel(micState.level);
+            setMuted(micState.muted);
+            updateHostLiveMicState({
+              sessionId: sessionID,
+              status: micState.connected ? "connected" : "disconnected",
+              muted: micState.muted,
+              level: micState.level,
+            });
+          },
+          onVoiceClarityChanged: setVoiceClarityState,
           onDisconnected: () => {
+            setMicLevel(0);
+            resetHostLiveMicState(sessionID);
             setStatus((previous) => (previous === "ended" ? previous : "idle"));
           },
         });
@@ -236,6 +275,11 @@ export function LiveRoomScreen() {
           if (backendStatus === "SCHEDULED") {
             await startPodcastLive(episodeID);
             setBackendStatus("LIVE");
+            void cancelHostLiveReminder({
+              accountId: user?.id,
+              sessionId: sessionID,
+              episodeId: episodeID,
+            });
           }
         } catch (error) {
           await room.disconnect();
@@ -259,8 +303,25 @@ export function LiveRoomScreen() {
       setStatus("connected");
     } catch (error) {
       setStatus("idle");
-      setError(messageFromError(error));
+      setMicLevel(0);
+      if (host) {
+        resetHostLiveMicState(sessionID);
+      }
+      const message = await resolveLiveJoinErrorMessage(
+        error,
+        sessionID,
+        getPublicPodcastLive,
+      );
+      setError(message);
     }
+  }
+
+  function handleVoiceClarityToggle(enabled: boolean) {
+    const room = roomRef.current;
+    if (!room || !host) {
+      return;
+    }
+    void room.setVoiceClarityEnabled(enabled).then(setVoiceClarityState);
   }
 
   async function handleMuteToggle() {
@@ -314,7 +375,7 @@ export function LiveRoomScreen() {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
       showsVerticalScrollIndicator={false}
     >
       <PlatformBrand compact />
@@ -366,7 +427,7 @@ export function LiveRoomScreen() {
       </Text>
 
       <View style={styles.roomStatusCard}>
-        <View>
+        <View style={styles.roomStatusCopy}>
           <Text style={styles.roomStatusLabel}>
             {host ? "Host room" : "Listening room"}
           </Text>
@@ -385,6 +446,21 @@ export function LiveRoomScreen() {
           </Text>
         </View>
 
+        {host ? (
+          <LiveMicrophoneIndicator
+            status={
+              status === "connected"
+                ? "connected"
+                : status === "connecting"
+                  ? "connecting"
+                  : "disconnected"
+            }
+            muted={muted}
+            level={micLevel}
+            compact
+          />
+        ) : null}
+
         <View style={styles.audienceBox}>
           <Text style={styles.audienceNumber}>{listenerCount}</Text>
           <Text style={styles.audienceLabel}>
@@ -392,6 +468,33 @@ export function LiveRoomScreen() {
           </Text>
         </View>
       </View>
+
+      {host ? (
+        <View style={styles.hostMicPanel}>
+          <LiveMicrophoneIndicator
+            status={
+              status === "connected"
+                ? "connected"
+                : status === "connecting"
+                  ? "connecting"
+                  : "disconnected"
+            }
+            muted={muted}
+            level={micLevel}
+          />
+        </View>
+      ) : null}
+
+      {host && status !== "ended" ? (
+        <View style={styles.voiceClarityPanel}>
+          <VoiceClarityControl
+            state={voiceClarityState}
+            connected={connected}
+            disabled={status === "connecting"}
+            onToggle={handleVoiceClarityToggle}
+          />
+        </View>
+      ) : null}
 
       {host && backendStatus === "LIVE" ? (
         <View style={styles.audiencePanel}>
@@ -488,7 +591,7 @@ export function LiveRoomScreen() {
               : host
                 ? backendStatus === "LIVE"
                   ? "Reconnect microphone"
-                  : "Connect microphone & go live"
+                  : "Start Live"
                 : "Join & listen"}
           </Text>
         </Pressable>
@@ -660,6 +763,19 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     textTransform: "uppercase",
     letterSpacing: 0.5,
+  },
+  roomStatusCopy: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: spacing.sm,
+  },
+  hostMicPanel: {
+    marginTop: spacing.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    alignItems: "center",
   },
   roomStatusValue: {
     marginTop: 4,
@@ -929,5 +1045,9 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 10,
     lineHeight: 15,
+  },
+
+  voiceClarityPanel: {
+    marginTop: spacing.lg,
   },
 });

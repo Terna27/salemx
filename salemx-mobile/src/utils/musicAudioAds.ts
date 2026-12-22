@@ -28,6 +28,24 @@ export type ActiveAdDisplayState = {
   progress: number;
 };
 
+// While account state is unresolved, keep organic content available without ads.
+export function canServeAds(
+  auth: "restoring" | "authenticated" | "unauthenticated",
+  premiumActive: boolean,
+  premiumKnown: boolean,
+): boolean {
+  return !premiumActive && (auth === "unauthenticated" ||
+    (auth === "authenticated" && premiumKnown));
+}
+
+// A delayed timer must never advance a new break or override a listener's pause.
+export function shouldRecoverAudioAd(
+  expected: number, current: number, paused: boolean,
+  active: boolean, loading: boolean, buffering: boolean,
+): boolean {
+  return expected === current && active && !paused && (loading || buffering);
+}
+
 /**
  * Determines whether the current listener/session is eligible for
  * music audio interstitial ads.
@@ -47,19 +65,7 @@ export function isEligibleForMusicAudioAd(params: {
     return false;
   }
 
-  if (params.authStatus === "restoring") {
-    return false;
-  }
-
-  if (params.premiumActive) {
-    return false;
-  }
-
-  if (params.authStatus === "authenticated" && !params.premiumStatusKnown) {
-    return false;
-  }
-
-  return true;
+  return canServeAds(params.authStatus, params.premiumActive, params.premiumStatusKnown);
 }
 
 /**

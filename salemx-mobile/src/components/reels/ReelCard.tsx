@@ -15,20 +15,32 @@ import {
   View,
   Linking,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useEventListener } from "expo";
 import { VideoView, useVideoPlayer } from "expo-video";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { createReelComment } from "../../api/reels";
 import { recordAdEvent } from "../../api/ads";
 
 import { useReelViewTracking } from "../../hooks/useReelViewTracking";
-import type { ReelFeedItem } from "../../types/reel";
+import type { ReelFeedItem, ReelLiveBroadcast } from "../../types/reel";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../../navigation/types";
 import { ReelSocialFollowButton } from "./ReelSocialFollowButton";
+import {
+  REEL_CONTROLS_AUTO_HIDE_MS,
+  REEL_SEEK_SECONDS,
+  seekReelPlayer,
+} from "../../utils/reelPlaybackControls";
 import {
   evaluateOrganicPlayCompletion,
   shouldTriggerRepeatedPlayAd,
 } from "../../utils/reelsAdCoordinator";
+import {
+  buildLiveRoomParams,
+  formatScheduledStart,
+  resolveReelLiveState,
+} from "../../utils/reelsLiveIntegration";
 
 type Props = {
   item: ReelFeedItem;
@@ -69,6 +81,8 @@ function countLabel(value: number) {
   return String(value);
 }
 
+export { formatScheduledStart, buildLiveRoomParams };
+
 export function ReelCard({
   item,
   active,
@@ -95,13 +109,39 @@ export function ReelCard({
   onRepeatedPlayTrigger,
   restartTrigger,
 }: Props) {
-  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const isNavigatingToLiveRef = useRef(false);
   const isSponsored = Boolean(item.is_sponsored && item.ad);
   const campaignID = item.ad?.campaign_id;
+  const { isLive, isScheduled, liveBroadcast } = resolveReelLiveState(item);
 
   const [manuallyPaused, setManuallyPaused] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState);
+  const controlsHideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSeekRef = useRef<{ targetSeconds: number; timestamp: number } | null>(null);
+
+  const clearControlsHideTimer = useCallback(() => {
+    if (controlsHideTimeoutRef.current !== null) {
+      clearTimeout(controlsHideTimeoutRef.current);
+      controlsHideTimeoutRef.current = null;
+    }
+  }, []);
+
+  const scheduleControlsHide = useCallback(() => {
+    clearControlsHideTimer();
+    controlsHideTimeoutRef.current = setTimeout(() => {
+      controlsHideTimeoutRef.current = null;
+      setControlsVisible(false);
+    }, REEL_CONTROLS_AUTO_HIDE_MS);
+  }, [clearControlsHideTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearControlsHideTimer();
+    };
+  }, [clearControlsHideTimer]);
 
   const initialUnlocked = Boolean(isSponsored && (initialElapsedSeconds ?? 0) >= 5);
   const [isUnlocked, setIsUnlocked] = useState(initialUnlocked);
@@ -142,13 +182,18 @@ export function ReelCard({
     };
   }, []);
 
-  // Reset consecutive play count when reel changes or becomes inactive
+  // Reset consecutive play count and transient seek/control state when reel changes or becomes inactive
   useEffect(() => {
     consecutiveOrganicPlaysRef.current = 0;
     organicLoopPlaybackMsRef.current = 0;
     loopDisqualifiedRef.current = false;
     lastObservedOrganicPosRef.current = null;
-  }, [active, item.reel.id]);
+    pendingSeekRef.current = null;
+    if (!active) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
+    }
+  }, [active, clearControlsHideTimer, item.reel.id]);
 
   useEffect(() => {
     if (isSponsored && (initialElapsedSeconds ?? 0) >= 5 && !unlockedRef.current) {
@@ -218,7 +263,10 @@ export function ReelCard({
       try {
         player.currentTime = 0;
         player.play();
+        clearControlsHideTimer();
+        setControlsVisible(false);
         setManuallyPaused(false);
+        pendingSeekRef.current = null;
         consecutiveOrganicPlaysRef.current = 0;
         organicLoopPlaybackMsRef.current = 0;
         loopDisqualifiedRef.current = false;
@@ -227,7 +275,7 @@ export function ReelCard({
         // Player object safety
       }
     }
-  }, [active, isSponsored, player, restartTrigger, screenFocused]);
+  }, [active, clearControlsHideTimer, isSponsored, player, restartTrigger, screenFocused]);
 
   // Track organic playback duration and disqualify seeking/backgrounding
   useEffect(() => {
@@ -552,6 +600,8 @@ export function ReelCard({
 
   useEffect(() => {
     if (!active || !screenFocused) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
       player.pause();
       return;
     }
@@ -559,13 +609,16 @@ export function ReelCard({
     if (!manuallyPaused) {
       player.play();
     }
-  }, [active, manuallyPaused, player, screenFocused]);
+  }, [active, clearControlsHideTimer, manuallyPaused, player, screenFocused]);
 
   useEffect(() => {
     if (active) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
       setManuallyPaused(false);
+      pendingSeekRef.current = null;
     }
-  }, [active]);
+  }, [active, clearControlsHideTimer]);
 
   const handleAdClick = useCallback(async () => {
     if (!item.ad) return;
@@ -618,20 +671,140 @@ export function ReelCard({
     }
   };
 
+  const handleJoinLive = useCallback(() => {
+    if (isNavigatingToLiveRef.current) {
+      return;
+    }
+
+    const live = item.live_broadcast;
+    if (!live || live.status !== "LIVE") {
+      return;
+    }
+
+    isNavigatingToLiveRef.current = true;
+
+    // Explicitly pause the Reel before navigating away so audio does not collide with LiveKit
+    try {
+      player.pause();
+    } catch {
+      // expo-video safety
+    }
+
+    try {
+      navigation.navigate("LiveRoom", buildLiveRoomParams(live));
+    } catch {
+      // Navigation safety
+    }
+
+    // Reset navigation lock after transition delay to prevent rapid double-tap navigation
+    setTimeout(() => {
+      isNavigatingToLiveRef.current = false;
+    }, 1200);
+  }, [item.live_broadcast, navigation, player]);
+
+  const handleScheduledPress = useCallback(() => {
+    const live = item.live_broadcast;
+    if (!live) {
+      return;
+    }
+
+    const formattedTime = formatScheduledStart(live.scheduled_start_at);
+
+    Alert.alert(
+      "Upcoming Live Broadcast",
+      `"${live.episode_title}"\nPodcast: ${live.podcast_title}\nScheduled: ${formattedTime}`,
+      [{ text: "OK" }]
+    );
+  }, [item.live_broadcast]);
+
   const togglePlayback = () => {
     if (!active || !screenFocused) {
       return;
     }
 
+    clearControlsHideTimer();
+
     if (manuallyPaused) {
+      setControlsVisible(false);
       setManuallyPaused(false);
       player.play();
       return;
     }
 
+    setControlsVisible(true);
     setManuallyPaused(true);
     player.pause();
   };
+
+  const handleBackdropPress = () => {
+    if (!active || !screenFocused) {
+      return;
+    }
+
+    if (manuallyPaused) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
+      setManuallyPaused(false);
+      player.play();
+      return;
+    }
+
+    if (controlsVisible) {
+      clearControlsHideTimer();
+      setControlsVisible(false);
+      return;
+    }
+
+    setControlsVisible(true);
+    scheduleControlsHide();
+  };
+
+  const handleSeekBy = (deltaSeconds: number) => {
+    if (!active || !screenFocused) {
+      return;
+    }
+
+    const recentPendingSeek = pendingSeekRef.current;
+    const overrideCurrentSeconds =
+      recentPendingSeek && Date.now() - recentPendingSeek.timestamp < 400
+        ? recentPendingSeek.targetSeconds
+        : undefined;
+
+    try {
+      const result = seekReelPlayer({
+        active,
+        screenFocused,
+        player,
+        trackedPositionMS: trackedPositionMSRef.current,
+        trackedDurationMS: trackedDurationMSRef.current,
+        reelDurationMS: item.reel.duration_ms,
+        deltaSeconds,
+        overrideCurrentSeconds,
+      });
+
+      if (result.sought && result.targetSeconds !== null) {
+        pendingSeekRef.current = {
+          targetSeconds: result.targetSeconds,
+          timestamp: Date.now(),
+        };
+        trackedPositionMSRef.current = Math.round(result.targetSeconds * 1000);
+        lastObservedOrganicPosRef.current = result.targetSeconds;
+        loopDisqualifiedRef.current = true;
+      }
+    } catch {
+      // expo-video may release its native shared object during navigation/unmount.
+    }
+
+    if (manuallyPaused) {
+      clearControlsHideTimer();
+      setControlsVisible(true);
+    } else {
+      setControlsVisible(true);
+      scheduleControlsHide();
+    }
+  };
+
+  const showCenterControls = active && screenFocused && (manuallyPaused || controlsVisible);
 
   return (
     <View ref={adFrame} collapsable={!item.is_sponsored} style={[styles.container, { height }]}>
@@ -664,9 +837,15 @@ export function ReelCard({
 
         {/* SalemxTapToPauseOverlay: above native video, below interactive controls. */}
         <Pressable
-          accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
+          accessibilityLabel={
+            manuallyPaused
+              ? "Play Reel"
+              : controlsVisible
+                ? "Hide Reel playback controls"
+                : "Show Reel playback controls"
+          }
           accessibilityRole="button"
-          onPress={togglePlayback}
+          onPress={handleBackdropPress}
           style={StyleSheet.absoluteFill}
         />
 
@@ -676,45 +855,164 @@ export function ReelCard({
           </View>
         ) : null}
 
-        {manuallyPaused && active ? (
-          <View pointerEvents="none" style={styles.pauseIndicator}>
-            <View style={styles.playCircle}>
-              <Text style={styles.playIcon}>▶</Text>
+        {showCenterControls ? (
+          <View pointerEvents="box-none" style={styles.centerControlsOverlay}>
+            <View pointerEvents="box-none" style={styles.centerControlsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Back 5 seconds"
+                onPress={() => handleSeekBy(-REEL_SEEK_SECONDS)}
+                style={({ pressed }) => [
+                  styles.seekCircle,
+                  pressed && styles.centerControlPressed,
+                ]}
+              >
+                <MaterialIcons name="replay-5" size={28} color="#FFFFFF" />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={manuallyPaused ? "Play Reel" : "Pause Reel"}
+                onPress={togglePlayback}
+                style={({ pressed }) => [
+                  styles.playCircle,
+                  pressed && styles.centerControlPressed,
+                ]}
+              >
+                <Ionicons
+                  name={manuallyPaused ? "play" : "pause"}
+                  size={28}
+                  color="#FFFFFF"
+                  style={manuallyPaused ? styles.playIconOffset : undefined}
+                />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Forward 5 seconds"
+                onPress={() => handleSeekBy(REEL_SEEK_SECONDS)}
+                style={({ pressed }) => [
+                  styles.seekCircle,
+                  pressed && styles.centerControlPressed,
+                ]}
+              >
+                <MaterialIcons name="forward-5" size={28} color="#FFFFFF" />
+              </Pressable>
             </View>
           </View>
         ) : null}
       </View>
-
-      <View pointerEvents="none" style={styles.topShade} />
-      <View pointerEvents="none" style={styles.bottomShade} />
 
       <View pointerEvents="box-none" style={[
         styles.content,
         keyboardHeight > 0 && { bottom: keyboardHeight + 12 },
       ]}>
         <View pointerEvents="box-none" style={styles.details}>
-          <Pressable
-            disabled={!item.reel.creator_user_id}
-            onPress={openArtist}
-            style={({ pressed }) => [
-              styles.creatorRow,
-              pressed && styles.pressed,
-            ]}
-          >
-            {avatar ? (
-              <Image source={{ uri: avatar }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatarFallback}>
-                <Text style={styles.avatarFallbackText}>
-                  {displayName.slice(0, 1).toUpperCase()}
-                </Text>
+          <View style={styles.creatorRow}>
+            {/* Avatar (with LIVE ring & badge when creator is broadcasting) */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isLive
+                  ? `Join live broadcast by ${displayName}`
+                  : `View ${displayName}'s profile`
+              }
+              accessibilityHint={
+                isLive ? "Navigates to live audio room" : "Opens creator profile"
+              }
+              disabled={!item.reel.creator_user_id && !item.is_sponsored}
+              onPress={isLive ? handleJoinLive : openArtist}
+              style={({ pressed }) => [
+                styles.avatarPressable,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={4}
+            >
+              <View
+                style={[
+                  styles.avatarWrapper,
+                  isLive && styles.avatarWrapperLive,
+                ]}
+              >
+                {avatar ? (
+                  <Image source={{ uri: avatar }} style={styles.avatar} />
+                ) : (
+                  <View style={styles.avatarFallback}>
+                    <Text style={styles.avatarFallbackText}>
+                      {displayName.slice(0, 1).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
               </View>
-            )}
 
-            <Text numberOfLines={1} style={styles.creatorName}>
-              {displayName}
-            </Text>
+              {isLive ? (
+                <View style={styles.avatarLiveBadge}>
+                  <Text style={styles.avatarLiveBadgeText}>LIVE</Text>
+                </View>
+              ) : null}
+            </Pressable>
 
+            {/* Creator Name */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${displayName}'s profile`}
+              disabled={!item.reel.creator_user_id && !item.is_sponsored}
+              onPress={openArtist}
+              style={({ pressed }) => [
+                styles.creatorNamePressable,
+                pressed && styles.pressed,
+              ]}
+              hitSlop={4}
+            >
+              <Text numberOfLines={1} style={styles.creatorName}>
+                {displayName}
+              </Text>
+            </Pressable>
+
+            {/* LIVE Badge */}
+            {isLive ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Join live broadcast: ${liveBroadcast?.title || displayName}`}
+                accessibilityHint="Opens live audio room"
+                onPress={handleJoinLive}
+                style={({ pressed }) => [
+                  styles.liveChip,
+                  pressed && styles.pressed,
+                ]}
+                hitSlop={6}
+              >
+                <View style={styles.liveDot} />
+                <Text style={styles.liveChipText}>LIVE</Text>
+              </Pressable>
+            ) : null}
+
+            {/* SCHEDULED Badge */}
+            {isScheduled && liveBroadcast ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Upcoming live broadcast: ${liveBroadcast.title || displayName}. Starts ${formatScheduledStart(liveBroadcast.scheduled_start_at)}`}
+                accessibilityHint="Shows live stream schedule details"
+                onPress={handleScheduledPress}
+                style={({ pressed }) => [
+                  styles.scheduledChip,
+                  pressed && styles.pressed,
+                ]}
+                hitSlop={6}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={11}
+                  color="#FFD700"
+                  style={{ marginRight: 3 }}
+                />
+                <Text style={styles.scheduledChipText}>
+                  {`Live ${formatScheduledStart(liveBroadcast.scheduled_start_at)}`}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {/* Sponsored badge or Follow button */}
             {item.is_sponsored ? (
               <View style={styles.sponsoredBadge}>
                 <Text style={styles.sponsoredBadgeText}>Sponsored</Text>
@@ -728,8 +1026,17 @@ export function ReelCard({
               />
             )}
 
-            {!item.is_sponsored && artist?.id ? <Text style={styles.artistArrow}>›</Text> : null}
-          </Pressable>
+            {!item.is_sponsored && artist?.id ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View artist profile"
+                onPress={openArtist}
+                style={({ pressed }) => [pressed && styles.pressed]}
+              >
+                <Text style={styles.artistArrow}>›</Text>
+              </Pressable>
+            ) : null}
+          </View>
 
           {item.reel.caption ? (
             <View pointerEvents="none">
@@ -859,7 +1166,7 @@ export function ReelCard({
                   ]}
                 >
                   <View style={[styles.actionButton, styles.adActionButton]}>
-                    <Ionicons name="open-outline" size={20} color="#FFFFFF" />
+                    <Ionicons name="open-outline" size={24} color="#FFFFFF" />
                   </View>
                   <Text style={styles.actionCount}>
                     {item.ad.cta_label || "Visit"}
@@ -877,7 +1184,7 @@ export function ReelCard({
                 ]}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="arrow-redo-outline" size={24} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>Share</Text>
               </Pressable>
@@ -896,7 +1203,7 @@ export function ReelCard({
                 <View style={styles.actionButton}>
                   <Ionicons
                     name={item.viewer.liked ? "thumbs-up" : "thumbs-up-outline"}
-                    size={21}
+                    size={25}
                     color="#FFFFFF"
                   />
                 </View>
@@ -915,7 +1222,7 @@ export function ReelCard({
                 ]}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="chatbubble-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="chatbubble-outline" size={24} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>
                   {countLabel(item.reel.comment_count)}
@@ -936,7 +1243,7 @@ export function ReelCard({
                 <View style={styles.actionButton}>
                   <Ionicons
                     name={item.viewer.saved ? "bookmark" : "bookmark-outline"}
-                    size={21}
+                    size={25}
                     color="#FFFFFF"
                   />
                 </View>
@@ -955,7 +1262,7 @@ export function ReelCard({
                 ]}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="arrow-redo-outline" size={20} color="#FFFFFF" />
+                  <Ionicons name="arrow-redo-outline" size={24} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>
                   {countLabel(item.reel.share_count)}
@@ -969,7 +1276,7 @@ export function ReelCard({
                 style={styles.action}
               >
                 <View style={styles.actionButton}>
-                  <Ionicons name="eye-outline" size={21} color="#FFFFFF" />
+                  <Ionicons name="eye-outline" size={25} color="#FFFFFF" />
                 </View>
                 <Text style={styles.actionCount}>
                   {countLabel(Math.max(0, item.reel.view_count ?? 0))}
@@ -983,7 +1290,7 @@ export function ReelCard({
       {isSponsored ? (
         <View
           pointerEvents="box-none"
-          style={[styles.skipOverlay, { top: insets.top + 54 }]}
+          style={[styles.skipOverlay, { top: 48 }]}
         >
           {isUnlocked ? (
             <Pressable
@@ -1039,7 +1346,7 @@ const styles = StyleSheet.create({
 
   videoRegion: {
     position: "absolute",
-    top: "8%",
+    top: 0,
     bottom: "8%",
     left: 0,
     right: 0,
@@ -1054,43 +1361,44 @@ const styles = StyleSheet.create({
     backgroundColor: "#000000",
   },
 
-  pauseIndicator: {
+  centerControlsOverlay: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },
 
-  playCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 10,
+  centerControlsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 24,
+  },
+
+  seekCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(0,0,0,0.52)",
   },
 
-  playIcon: {
+  playCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.52)",
+  },
+
+  playIconOffset: {
     marginLeft: 3,
-    color: "#FFFFFF",
-    fontSize: 22,
   },
 
-  topShade: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    left: 0,
-    height: "8%",
-    backgroundColor: "rgba(0,0,0,0.18)",
-  },
-
-  bottomShade: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    left: 0,
-    height: "13%",
-    backgroundColor: "rgba(0,0,0,0.38)",
+  centerControlPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.94 }],
   },
 
   content: {
@@ -1125,6 +1433,84 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+  },
+
+  avatarPressable: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  avatarWrapper: {
+    padding: 2,
+    borderRadius: 13,
+  },
+
+  avatarWrapperLive: {
+    borderWidth: 2,
+    borderColor: "#FF2B56",
+  },
+
+  avatarLiveBadge: {
+    position: "absolute",
+    bottom: -4,
+    backgroundColor: "#FF2B56",
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: "#000000",
+  },
+
+  avatarLiveBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+
+  creatorNamePressable: {
+    flexShrink: 1,
+  },
+
+  liveChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FF2B56",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#FFFFFF",
+    marginRight: 4,
+  },
+
+  liveChipText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+
+  scheduledChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(20, 20, 30, 0.85)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 215, 0, 0.5)",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+
+  scheduledChipText: {
+    color: "#FFD700",
+    fontSize: 11,
+    fontWeight: "600",
   },
 
   avatar: {
@@ -1240,8 +1626,8 @@ const styles = StyleSheet.create({
   },
 
   actionButton: {
-    width: 42,
-    height: 28,
+    width: 44,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
   },
