@@ -821,7 +821,7 @@ export default function AdvertiserCampaignDetailsPage() {
               Creative Media Assets ({creatives.length})
             </h2>
             <div style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
-              Images and videos hosted securely on Cloudflare R2.
+              Upload a 15–30 second MP3 with an HTTPS link for music audio ads. Add artwork separately with the same link.
             </div>
           </div>
 
@@ -853,7 +853,9 @@ export default function AdvertiserCampaignDetailsPage() {
               {creatives.map((cr) => (
                 <div key={cr.id} className="ad-creative-card">
                   <div className="ad-creative-preview">
-                    {cr.media_type === 'video' ? (
+                    {cr.media_type === 'audio' ? (
+                      <audio controls preload="metadata" src={cr.public_url} style={{ width: '100%' }} />
+                    ) : cr.media_type === 'video' ? (
                       <video src={cr.public_url} controls preload="metadata" />
                     ) : (
                       <img src={cr.public_url} alt={cr.name} loading="lazy" />
@@ -1092,7 +1094,7 @@ export default function AdvertiserCampaignDetailsPage() {
                 <label className="ad-upload-dropzone" style={{ display: 'block' }}>
                   <input
                     type="file"
-                    accept="image/*,video/mp4,video/quicktime,video/webm"
+                    accept="image/*,video/mp4,video/quicktime,video/webm,audio/mpeg,.mp3"
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
@@ -1115,10 +1117,10 @@ export default function AdvertiserCampaignDetailsPage() {
                   ) : (
                     <div>
                       <strong style={{ display: 'block', color: 'var(--ad-text-main)', marginBottom: 4 }}>
-                        Click to select image or video
+                        Click to select image, video or MP3
                       </strong>
                       <span style={{ fontSize: '0.8rem', color: 'var(--ad-text-muted)' }}>
-                        JPG, PNG, WebP, MP4 (Max 50MB)
+                        JPG, PNG, WebP, MP4 or MP3 (15–30 seconds, up to 8 MiB)
                       </span>
                     </div>
                   )}

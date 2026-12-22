@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -8,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/mail"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -729,6 +732,110 @@ func (s *adsService) ListCampaignPayments(ctx context.Context, userID int, campa
 	return s.paymentRepo.ListByCampaignID(ctx, campaignID)
 }
 
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func isMP3ContentType(ct string) bool {
+	switch ct {
+	case "audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/x-mp3", "audio/mpeg3", "audio/x-mpeg-3":
+		return true
+	default:
+		return false
+	}
+}
+
+func prepareCreativeMediaUpload(
+	file io.Reader,
+	filename string,
+	contentType string,
+) (mediaType string, normalizedMIME string, normalizedFilename string, reader io.Reader, err error) {
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(filename)))
+	cleanCT := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+
+	switch {
+	case ext == ".mp3" || isMP3ContentType(cleanCT):
+		if ext != "" && ext != ".mp3" {
+			return "", "", "", nil, fmt.Errorf("%w: audio creatives must use the .mp3 extension", ErrInvalidInput)
+		}
+		if cleanCT != "" && cleanCT != "application/octet-stream" && !isMP3ContentType(cleanCT) {
+			return "", "", "", nil, fmt.Errorf("%w: audio creative content type %q is not a supported MP3 type", ErrInvalidInput, cleanCT)
+		}
+
+		header := make([]byte, 512)
+		n, readErr := io.ReadFull(file, header)
+		if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+			return "", "", "", nil, fmt.Errorf("failed to read audio file header: %w", readErr)
+		}
+		header = header[:n]
+		if len(header) == 0 {
+			return "", "", "", nil, fmt.Errorf("%w: audio file is empty", ErrInvalidInput)
+		}
+
+		detected := http.DetectContentType(header)
+		if detected != "audio/mpeg" && !hasID3Signature(header) && !hasMPEGFrameSync(header) {
+			return "", "", "", nil, fmt.Errorf("%w: audio content does not match a valid MP3 file", ErrInvalidInput)
+		}
+
+		outName := strings.TrimSpace(filename)
+		if outName == "" {
+			outName = "voice-ad.mp3"
+		} else if ext == "" {
+			outName += ".mp3"
+		}
+
+		return models.MediaTypeAudio, "audio/mpeg", outName, io.MultiReader(bytes.NewReader(header), file), nil
+
+	case strings.HasPrefix(cleanCT, "audio/") || ext == ".wav" || ext == ".ogg" || ext == ".m4a" || ext == ".aac" || ext == ".flac":
+		return "", "", "", nil, fmt.Errorf("%w: audio creatives must be MP3 (.mp3) files", ErrInvalidInput)
+
+	case strings.HasPrefix(cleanCT, "image/"):
+		return models.MediaTypeImage, cleanCT, filename, file, nil
+
+	case strings.HasPrefix(cleanCT, "video/"):
+		return models.MediaTypeVideo, cleanCT, filename, file, nil
+
+	default:
+		if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
+			return models.MediaTypeImage, "image/" + strings.TrimPrefix(ext, "."), filename, file, nil
+		}
+		if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
+			return models.MediaTypeVideo, "video/mp4", filename, file, nil
+		}
+		return "", "", "", nil, fmt.Errorf("%w: creative must be an image (jpg, png, webp), video (mp4, webm), or MP3 audio (.mp3)", ErrInvalidInput)
+	}
+}
+
+// Decode to bounded mono PCM rather than trusting duration tags from the client.
+func audioAdDuration(ctx context.Context, data []byte) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-xerror",
+		"-protocol_whitelist", "pipe", "-f", "mp3", "-i", "pipe:0", "-map", "0:a:0",
+		"-t", "31", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1")
+	cmd.Stdin = bytes.NewReader(data)
+	pcm, err := cmd.Output()
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) || ctx.Err() != nil {
+			return 0, fmt.Errorf("audio validation unavailable: %w", err)
+		}
+		return 0, fmt.Errorf("%w: cannot decode MP3", ErrInvalidInput)
+	}
+	seconds := float64(len(pcm)) / 16000
+	// Allow a small amount of encoder padding on the final MP3 frame.
+	if seconds < 15 || seconds > 30.1 {
+		return 0, fmt.Errorf("%w: audio ads must be 15–30 seconds", ErrInvalidInput)
+	}
+	return min(seconds, 30), nil
+}
+
 func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID int64, file io.Reader, filename string, contentType string, name string, destinationURL string) (*models.AdCreative, error) {
 	if file == nil {
 		return nil, errors.New("file is required")
@@ -749,25 +856,31 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		return nil, err
 	}
 
-	cleanCT := strings.ToLower(strings.TrimSpace(contentType))
-	var mediaType string
-	switch {
-	case strings.HasPrefix(cleanCT, "image/"):
-		mediaType = "image"
-	case strings.HasPrefix(cleanCT, "video/"):
-		mediaType = "video"
-	default:
-		ext := strings.ToLower(filepath.Ext(filename))
-		if ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" {
-			mediaType = "image"
-			cleanCT = "image/" + strings.TrimPrefix(ext, ".")
-		} else if ext == ".mp4" || ext == ".webm" || ext == ".mov" {
-			mediaType = "video"
-			cleanCT = "video/mp4"
-		} else {
-			return nil, fmt.Errorf("%w: creative must be an image (jpg, png, webp) or video (mp4, webm)", ErrInvalidInput)
-		}
+	mediaType, cleanCT, uploadFilename, preparedReader, err := prepareCreativeMediaUpload(file, filename, contentType)
+	if err != nil {
+		return nil, err
 	}
+	var duration *float64
+	if mediaType == models.MediaTypeAudio {
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(destinationURL)), "https://") {
+			return nil, fmt.Errorf("%w: audio ads require an HTTPS destination", ErrInvalidInput)
+		}
+		if s.mediaStorage == nil {
+			return nil, errors.New("audio storage unavailable")
+		}
+		const maxAudioBytes = 8 << 20
+		data, err := io.ReadAll(io.LimitReader(preparedReader, maxAudioBytes+1))
+		if err != nil || len(data) > maxAudioBytes {
+			return nil, fmt.Errorf("%w: unreadable MP3 or file exceeds 8 MiB", ErrInvalidInput)
+		}
+		seconds, err := audioAdDuration(ctx, data)
+		if err != nil {
+			return nil, err
+		}
+		duration = &seconds
+		preparedReader = bytes.NewReader(data)
+	}
+	counted := &countingReader{r: preparedReader}
 
 	folder := fmt.Sprintf("ads/%d/%d", campaign.AdvertiserID, campaignID)
 	var publicURL, r2Key, r2Bucket string
@@ -775,10 +888,13 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 
 	if s.mediaStorage != nil {
 		var uploadRes MediaUploadResult
-		if mediaType == "video" {
-			uploadRes, err = s.mediaStorage.UploadVideo(ctx, file, filename, folder)
-		} else {
-			uploadRes, err = s.mediaStorage.UploadImage(ctx, file, filename, folder)
+		switch mediaType {
+		case models.MediaTypeVideo:
+			uploadRes, err = s.mediaStorage.UploadVideo(ctx, counted, uploadFilename, folder)
+		case models.MediaTypeAudio:
+			uploadRes, err = s.mediaStorage.UploadAudio(ctx, counted, uploadFilename, folder)
+		default:
+			uploadRes, err = s.mediaStorage.UploadImage(ctx, counted, uploadFilename, folder)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("storage upload failed: %w", err)
@@ -793,19 +909,23 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 			r2Bucket = s.mediaStorage.BucketName()
 		}
 		sizeBytes = uploadRes.SizeBytes
-		if sizeBytes < 0 {
-			sizeBytes = 0
+		if sizeBytes <= 0 {
+			sizeBytes = counted.n
 		}
 	} else {
 		tokenBytes := make([]byte, 8)
 		_, _ = rand.Read(tokenBytes)
 		randToken := hex.EncodeToString(tokenBytes)
-		cleanBase := sanitizeFilenamePart(strings.TrimSuffix(filepath.Base(filename), filepath.Ext(filename)))
-		ext := filepath.Ext(filename)
+		cleanBase := sanitizeFilenamePart(strings.TrimSuffix(filepath.Base(uploadFilename), filepath.Ext(uploadFilename)))
+		ext := filepath.Ext(uploadFilename)
 		r2Key = fmt.Sprintf("%s/%s-%s%s", folder, randToken, cleanBase, ext)
 		r2Bucket = "salemx-r2"
 		publicURL = fmt.Sprintf("https://pub-salemx.r2.dev/%s", r2Key)
-		sizeBytes = 1024
+		if _, err := io.Copy(io.Discard, counted); err == nil && counted.n > 0 {
+			sizeBytes = counted.n
+		} else {
+			sizeBytes = 1024
+		}
 	}
 
 	if err := ValidateR2StorageKey(r2Key, campaign.AdvertiserID, campaignID); err != nil {
@@ -824,6 +944,7 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		R2Bucket:         r2Bucket,
 		PublicURL:        publicURL,
 		FileSizeBytes:    sizeBytes,
+		DurationSeconds:  duration,
 		DestinationURL:   destinationURL,
 		ModerationStatus: models.ModerationPending,
 	}
@@ -949,7 +1070,7 @@ func (s *adsService) ActivateCampaign(ctx context.Context, userID int, campaignI
 				continue
 			}
 			for _, sf := range p.SupportedFormats {
-				if strings.EqualFold(sf, cr.MediaType) {
+				if strings.EqualFold(sf, cr.MediaType) && (p.Identifier != "music_audio_interstitial" || cr.MediaType == models.MediaTypeAudio) {
 					hasCompatiblePlacement = true
 					break
 				}
@@ -1003,7 +1124,7 @@ func (s *adsService) GetCampaignCompatibility(ctx context.Context, userID int, c
 			availableFormatsMap[cr.MediaType] = true
 			isFormatSupported := false
 			for _, sf := range p.SupportedFormats {
-				if strings.EqualFold(sf, cr.MediaType) {
+				if strings.EqualFold(sf, cr.MediaType) && (p.Identifier != "music_audio_interstitial" || cr.MediaType == models.MediaTypeAudio) {
 					isFormatSupported = true
 					break
 				}
@@ -1024,7 +1145,9 @@ func (s *adsService) GetCampaignCompatibility(ctx context.Context, userID int, c
 		report.IsCompatible = len(matchingIDs) > 0
 
 		if !report.HasCreative {
-			if len(details.Creatives) == 0 {
+			if p.Identifier == "music_audio_interstitial" {
+				report.MissingReason = "Upload and approve a 15–30 second MP3. Artwork alone cannot play as an audio ad."
+			} else if len(details.Creatives) == 0 {
 				report.MissingReason = "No creative assets uploaded"
 			} else {
 				report.MissingReason = fmt.Sprintf("Requires format in [%s], but current creatives are [%s] or pending moderation approval", strings.Join(p.SupportedFormats, ", "), strings.Join(availableFormats, ", "))
