@@ -653,11 +653,11 @@ export default function AdvertiserNewCampaignPage() {
 
           {/* Creative upload box */}
           <div className="ad-form-group">
-            <label className="ad-form-label">Creative Media File (Images or Videos)</label>
+            <label className="ad-form-label">Creative Media File (Images, Videos or MP3)</label>
             <label className="ad-upload-dropzone" style={{ display: 'block' }}>
               <input
                 type="file"
-                accept="image/*,video/mp4,video/quicktime,video/webm"
+                accept="image/*,video/mp4,video/quicktime,video/webm,audio/mpeg,.mp3"
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
@@ -684,10 +684,10 @@ export default function AdvertiserNewCampaignPage() {
               ) : (
                 <div>
                   <strong style={{ display: 'block', fontSize: '1rem', color: 'var(--ad-text-main)', marginBottom: 4 }}>
-                    Choose image or video file
+                    Choose image, video or MP3 file
                   </strong>
                   <span style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
-                    JPG, PNG, WebP for banners · MP4, WebM for vertical video reels (Max 50MB)
+                    MP3 for music audio ads (15–30 seconds, up to 8 MiB, HTTPS link) · Images for banners · Video for Reels
                   </span>
                 </div>
               )}
