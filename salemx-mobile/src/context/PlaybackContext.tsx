@@ -1,5 +1,5 @@
 import { Linking } from "react-native";
-import { audioBreakDue, skipWait, shouldRecoverAudioAd } from "../utils/musicAudioAds";
+import { underAudioHourlyCap, skipWait, shouldRecoverAudioAd } from "../utils/musicAudioAds";
 import { AppState } from 'react-native';
 import { crossfadeGains, crossfadeDuration, validCrossfadeSeconds } from '../utils/crossfade';
 import type { AudioPlayer } from 'expo-audio';
@@ -58,7 +58,6 @@ import {
   MUSIC_AUDIO_AD_PLACEMENT,
   selectEligibleAudioAdCreative,
   shouldYieldCrossfadeForAdBreak,
-  TRACKS_PER_AUDIO_AD,
 } from "../utils/musicAudioAds";
 import {
   DEFAULT_MUSIC_QUALITY,
@@ -316,7 +315,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const playbackInstanceIDRef = useRef(0);
   const countedInstanceIDRef = useRef(0);
   const seekDisqualifiedRef = useRef(false);
-  const musicMS = useRef(0);
   const breaks = useRef<number[]>([]);
   const accountKey = useRef(user?.id);
 
@@ -707,7 +705,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
   const isAdEligibleNow = useCallback(
     () =>
-      audioBreakDue(musicMS.current, breaks.current, Date.now()) && isEligibleForMusicAudioAd({
+      underAudioHourlyCap(breaks.current, Date.now()) && isEligibleForMusicAudioAd({
         authStatus,
         premiumActive,
         premiumStatusKnown,
@@ -1291,7 +1289,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
  cancelSleep();
     cancelAdBreak();
     completedTracksSinceAdRef.current = 0;
-    musicMS.current = 0;
     failedDataSaverByTrackRef.current.clear();
     activeStreamSelectionRef.current = null;
     invalidateRadio();
@@ -1359,7 +1356,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           const positionDelta = (playerStatus.currentTime - lastAdPosition.current) * 1000;
           const elapsedMS = Math.max(0, Math.min(1500, now - previousAdSample, positionDelta));
           if (adPlayedMSRef.current === 0 && elapsedMS > 0) {
-            musicMS.current = 0;
             breaks.current = [...breaks.current.filter(t => t > now - 3600000),now];
           }
           adPlayedMSRef.current += elapsedMS;
@@ -1390,10 +1386,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
 
     const previousSample = lastSampleAtRef.current;
-    if (previousSample !== null && playerStatus.playing && !playerStatus.isBuffering && latestPlayingRef.current &&
-        playableKind === "music" && !partyModeRef.current && !premiumActive && !pendingAdTargetRef.current) {
-      musicMS.current += Math.min(1500, Math.max(0, now - previousSample));
-    }
 
     latestPositionMSRef.current = Math.max(
       0,
@@ -1424,8 +1416,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     lastSampleAtRef.current = now;
   }, [
     clearAdLoadTimeout,
-    premiumActive,
-    playableKind,
     playerStatus.isBuffering,
     localPlaybackError,
     playerStatus.currentTime,
@@ -1518,7 +1508,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     const changed = accountKey.current !== user?.id;
     accountKey.current = user?.id;
     if (changed || premiumActive) {
-      musicMS.current = 0;
       completedTracksSinceAdRef.current = 0;
       if (changed) {
         breaks.current = [];

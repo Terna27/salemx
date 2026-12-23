@@ -8,8 +8,9 @@ export const MUSIC_AD_IMPRESSION_MIN_MS = 2000;
 export const SEEK_TO_END_THRESHOLD_SECONDS = 5;
 export const SEEK_TO_END_MIN_RATIO = 0.85;
 
-export function audioBreakDue(listenedMS:number, starts:number[], now:number):boolean {
-  return listenedMS >= 480000 && starts.filter(t => t > now - 3600000).length < 5;
+// Track completions determine the break. This limit only counts actual ad starts.
+export function underAudioHourlyCap(starts: readonly number[], now: number): boolean {
+  return starts.filter(t => t > now - 3_600_000).length < 5;
 }
 
 export function skipWait(playedMS:number):number {

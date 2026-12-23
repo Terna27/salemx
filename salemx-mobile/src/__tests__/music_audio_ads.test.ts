@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import type { AdDeliveryItem } from "../types/ads.ts";
 import {
   MUSIC_AUDIO_AD_PLACEMENT,
-  audioBreakDue, skipWait, canServeAds, shouldRecoverAudioAd,
+  underAudioHourlyCap, skipWait, canServeAds, shouldRecoverAudioAd,
   TRACKS_PER_AUDIO_AD,
   canCountNaturalTrackCompletion,
   computeAdTiming,
@@ -363,13 +363,32 @@ test("computes remaining seconds and Advertisement countdown formatting for 5-10
   assert.equal(formatRemainingAdTime(end.remainingSeconds), "0:00");
 });
 
-test("music breaks require eight minutes and respect rolling hour cap",()=>{
-  const now=5000000;
-  assert.equal(audioBreakDue(479999,[],now),false);
-  assert.equal(audioBreakDue(480000,[],now),true);
-  const recent=[1,2,3,4,5].map(i=>now-i*600000);
-  assert.equal(audioBreakDue(480000,recent,now),false);
-  assert.equal(audioBreakDue(480000,recent,now+600000),true);
+test("music breaks follow tracks three and six without a listening-time minimum", () => {
+  let completed = 0;
+  const starts: number[] = [];
+  const breaks: number[] = [];
+  for (let track = 1; track <= 7; track++) {
+    const now = track * 60_000;
+    const transition = evaluateTrackCompletionTransition({
+      completedTracksSinceAd: completed,
+      canCountCompletion: true,
+      eligibleForAd: underAudioHourlyCap(starts, now),
+      hasNextAutoTrack: true,
+    });
+    completed = transition.nextCompletedTracksSinceAd;
+    if (transition.shouldPlayAd) {
+      starts.push(now);
+      breaks.push(track);
+    }
+  }
+  assert.deepEqual(breaks, [3, 6]);
+});
+
+test("five ad starts block further breaks until the oldest leaves the rolling hour", () => {
+  const now = 5_000_000;
+  const recent = [1, 2, 3, 4, 5].map(i => now - i * 600_000);
+  assert.equal(underAudioHourlyCap(recent, now), false);
+  assert.equal(underAudioHourlyCap(recent, now + 600_000), true);
 });
 
 test("skip unlocks after five seconds of playback",()=>{
