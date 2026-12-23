@@ -301,3 +301,24 @@ func TestAudioAdDurationBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestCreativeUploadBodyRewinds(t *testing.T) {
+	want := []byte("complete creative")
+	src := bytes.NewReader(want)
+	_, _ = src.Seek(5, io.SeekStart)
+	for _, input := range []io.Reader{src, bytes.NewBuffer(want)} {
+		body, size, err := creativeUploadBody(input)
+		if err != nil || size != int64(len(want)) {
+			t.Fatalf("size=%d err=%v", size, err)
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			got, err := io.ReadAll(body)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("attempt %d: incomplete upload", attempt)
+			}
+			if _, err := body.Seek(0, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

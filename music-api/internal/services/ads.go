@@ -732,15 +732,29 @@ func (s *adsService) ListCampaignPayments(ctx context.Context, userID int, campa
 	return s.paymentRepo.ListByCampaignID(ctx, campaignID)
 }
 
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
+// Keep the reader seekable for storage signing, content length and retries.
+// Multipart files and validated MP3 bytes both implement io.ReadSeeker.
+func creativeUploadBody(reader io.Reader) (io.ReadSeeker, int64, error) {
+	body, ok := reader.(io.ReadSeeker)
+	if !ok {
+		const limit = 50 << 20
+		data, err := io.ReadAll(io.LimitReader(reader, limit+1))
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(data) > limit {
+			return nil, 0, fmt.Errorf("%w: creative exceeds 50 MiB", ErrInvalidInput)
+		}
+		return bytes.NewReader(data), int64(len(data)), nil
+	}
+	size, err := body.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, 0, err
+	}
+	if _, err = body.Seek(0, io.SeekStart); err != nil {
+		return nil, 0, err
+	}
+	return body, size, nil
 }
 
 func isMP3ContentType(ct string) bool {
@@ -880,21 +894,26 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		duration = &seconds
 		preparedReader = bytes.NewReader(data)
 	}
-	counted := &countingReader{r: preparedReader}
+	body, sizeBytes, err := creativeUploadBody(preparedReader)
+	if err != nil {
+		return nil, err
+	}
+	if sizeBytes <= 0 {
+		return nil, fmt.Errorf("%w: empty creative", ErrInvalidInput)
+	}
 
 	folder := fmt.Sprintf("ads/%d/%d", campaign.AdvertiserID, campaignID)
 	var publicURL, r2Key, r2Bucket string
-	var sizeBytes int64
 
 	if s.mediaStorage != nil {
 		var uploadRes MediaUploadResult
 		switch mediaType {
 		case models.MediaTypeVideo:
-			uploadRes, err = s.mediaStorage.UploadVideo(ctx, counted, uploadFilename, folder)
+			uploadRes, err = s.mediaStorage.UploadVideo(ctx, body, uploadFilename, folder)
 		case models.MediaTypeAudio:
-			uploadRes, err = s.mediaStorage.UploadAudio(ctx, counted, uploadFilename, folder)
+			uploadRes, err = s.mediaStorage.UploadAudio(ctx, body, uploadFilename, folder)
 		default:
-			uploadRes, err = s.mediaStorage.UploadImage(ctx, counted, uploadFilename, folder)
+			uploadRes, err = s.mediaStorage.UploadImage(ctx, body, uploadFilename, folder)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("storage upload failed: %w", err)
@@ -908,10 +927,7 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		if s.mediaStorage.BucketName() != "" {
 			r2Bucket = s.mediaStorage.BucketName()
 		}
-		sizeBytes = uploadRes.SizeBytes
-		if sizeBytes <= 0 {
-			sizeBytes = counted.n
-		}
+
 	} else {
 		tokenBytes := make([]byte, 8)
 		_, _ = rand.Read(tokenBytes)
@@ -921,11 +937,6 @@ func (s *adsService) UploadCreative(ctx context.Context, userID int, campaignID 
 		r2Key = fmt.Sprintf("%s/%s-%s%s", folder, randToken, cleanBase, ext)
 		r2Bucket = "salemx-r2"
 		publicURL = fmt.Sprintf("https://pub-salemx.r2.dev/%s", r2Key)
-		if _, err := io.Copy(io.Discard, counted); err == nil && counted.n > 0 {
-			sizeBytes = counted.n
-		} else {
-			sizeBytes = 1024
-		}
 	}
 
 	if err := ValidateR2StorageKey(r2Key, campaign.AdvertiserID, campaignID); err != nil {

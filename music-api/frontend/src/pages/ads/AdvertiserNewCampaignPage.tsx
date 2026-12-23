@@ -277,7 +277,10 @@ export default function AdvertiserNewCampaignPage() {
           creativeName.trim() || creativeFile.name,
           destinationUrl.trim(),
           token,
-        ); } catch { window.alert("Draft saved. Upload failed. Retry the upload on the campaign page."); }
+        ); } catch (error) {
+          const reason = error instanceof Error ? error.message : 'Upload failed';
+          window.alert(`Draft saved. ${reason}\nRetry the upload on the campaign page.`);
+        }
       }
 
       // Navigate to campaign detail page
