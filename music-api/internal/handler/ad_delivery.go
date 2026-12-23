@@ -55,6 +55,9 @@ func (h *AdDeliveryHandler) GetDelivery(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "private, no-store")
 	if h.Policy != nil {
 		allowed, blocked, err := h.Policy.exclusions(r.Context())
+		if err == nil && allowed && strings.EqualFold(placement, "music_audio_interstitial") {
+			allowed, err = h.Policy.allowMusicAudio(r)
+		}
 		if err != nil {
 			WriteError(w, 503, "POLICY_UNAVAILABLE", "Ad settings unavailable")
 			return

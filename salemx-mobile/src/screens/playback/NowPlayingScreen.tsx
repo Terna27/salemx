@@ -99,14 +99,11 @@ export function NowPlayingScreen() {
     <Animated.View style={[styles.artwork, { transform: [{ scale: scrollY.interpolate({ inputRange: [0, 300], outputRange: [1, 0.94], extrapolate: "clamp" }) }] }]}>
       <Artwork uri={artworkURL} label={title || "Now playing"} size={artworkSize} radiusValue={20} />
     </Animated.View>
-    {activeAd && <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:12}}>
+    {activeAd && <View style={{alignItems:"center"}}>
       {activeAd.ad.destination_url?.startsWith("https://") && <Pressable accessibilityRole="link" onPress={activeAd.openSponsor}
         style={{backgroundColor:colors.primaryOrange,borderRadius:24,paddingHorizontal:20,paddingVertical:14}}>
         <Text style={{color:"#171412",fontWeight:"700"}}>{activeAd.ad.cta_label || "Learn more"}</Text>
       </Pressable>}
-      <Pressable accessibilityRole="button" disabled={activeAd.skipWaitSeconds>0} onPress={activeAd.skip} style={{padding:14}}>
-        <Text style={styles.subtitle}>{activeAd.skipWaitSeconds ? "Skip in "+activeAd.skipWaitSeconds+"s" : "Skip ad  ›"}</Text>
-      </Pressable>
     </View>}
     <View style={styles.titleRow}>
       <View style={styles.copy}>

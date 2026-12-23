@@ -71,7 +71,10 @@ func (r *AdDeliveryRepository) GetEligibleAds(
                 (SELECT img.public_url FROM ad_creatives img
                  WHERE img.campaign_id=c.id AND img.media_type='image'
                    AND img.moderation_status='approved' AND img.public_url LIKE 'https://%'
-                 ORDER BY (img.destination_url=cr.destination_url) DESC,img.id DESC LIMIT 1)
+                   AND img.destination_url=cr.destination_url
+                   AND (img.name = 'Audio artwork #' || cr.id::text
+                        OR img.name NOT LIKE 'Audio artwork #%')
+                 ORDER BY (img.name = 'Audio artwork #' || cr.id::text) DESC, img.id DESC LIMIT 1)
             END AS companion_url,
 			cr.width,
 			cr.height,
@@ -89,6 +92,7 @@ func (r *AdDeliveryRepository) GetEligibleAds(
 		  AND p.is_active = TRUE
 		  AND a.status = 'active'
 		  AND cr.moderation_status = 'approved'
+		  AND NOT (cr.media_type='image' AND cr.name LIKE 'Audio artwork #%')
 		  AND cr.media_type = ANY(p.supported_formats)
           AND (p.identifier <> 'music_audio_interstitial' OR
               (cr.media_type='audio' AND cr.public_url LIKE 'https://%'

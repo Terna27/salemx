@@ -110,7 +110,6 @@ export function MiniPlayer({ onPress }: Props) {
           </View>
         </Pressable>
 
-        {activeAd && !activeAd.skipWaitSeconds && <Pressable accessibilityRole="button" accessibilityLabel="Skip advertisement" onPress={activeAd.skip} style={{padding:12}}><Text style={{color:colors.accentTurquoise}}>Skip ad</Text></Pressable>}
         {playbackError ? (
           <Pressable
             accessibilityLabel="Retry playback"

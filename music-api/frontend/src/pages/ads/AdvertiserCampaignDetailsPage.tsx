@@ -1,3 +1,4 @@
+import { AudioArtworkField, uploadArtwork } from './AudioArtworkField';
 import { phase, scheduleLabel } from '../../lib/campaignSchedule';
 import { useCampaignClock } from '../../lib/useCampaignClock';
 import { useEffect, useState, useCallback } from 'react';
@@ -115,6 +116,7 @@ export default function AdvertiserCampaignDetailsPage() {
 
   // Upload Creative State
   const [isUploadingCreative, setIsUploadingCreative] = useState(false);
+  const [artwork, setArtwork] = useState<File | null>(null);
   const [creativeFile, setCreativeFile] = useState<File | null>(null);
   const [creativeName, setCreativeName] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
@@ -348,15 +350,22 @@ export default function AdvertiserCampaignDetailsPage() {
     setUploadError(null);
 
     try {
-      await uploadCreativeMedia(
+      const saved = await uploadCreativeMedia(
         id,
         creativeFile,
         creativeName.trim() || creativeFile.name,
         destinationUrl.trim(),
         token,
       );
+      if (artwork && saved.media_type === 'audio') {
+        try {
+          await uploadArtwork(id, saved.id, artwork, saved.destination_url, token);
+        } catch {
+          window.alert('MP3 saved. Banner upload failed. Use Add or replace banner on the audio card.');
+        }
+      }
       setIsUploadingCreative(false);
-      setCreativeFile(null);
+      setArtwork(null); setCreativeFile(null);
       setCreativeName('');
       setDestinationUrl('');
       await loadData();
@@ -821,7 +830,7 @@ export default function AdvertiserCampaignDetailsPage() {
               Creative Media Assets ({creatives.length})
             </h2>
             <div style={{ fontSize: '0.82rem', color: 'var(--ad-text-muted)' }}>
-              Upload a 15–30 second MP3 with an HTTPS link for music audio ads. Add artwork separately with the same link.
+              Upload a 15–30 second MP3 with an HTTPS link for music audio ads. You can add or replace a banner on the audio card even after approval.
             </div>
           </div>
 
@@ -870,6 +879,26 @@ export default function AdvertiserCampaignDetailsPage() {
                       </span>
                     </div>
 
+                    {cr.media_type === 'audio' && (
+                      <label style={{display:'block', marginTop:10}}>
+                        Add or replace banner
+                        <input type="file" accept="image/jpeg,image/png,image/webp"
+                          style={{display:'block', width:'100%'}} disabled={isUploading}
+                          onChange={async e => {
+                            const image = e.currentTarget.files?.[0];
+                            e.currentTarget.value = '';
+                            if (!image || !token || !id) return;
+                            setIsUploading(true);
+                            try {
+                              await uploadArtwork(id, cr.id, image, cr.destination_url, token);
+                              await loadData();
+                            } catch (error) {
+                              window.alert(error instanceof Error ? error.message : 'Could not add banner');
+                            } finally { setIsUploading(false); }
+                          }} />
+                        <small>Choosing an image uploads it for review as Audio artwork #{cr.id}. Your MP3 stays unchanged.</small>
+                      </label>
+                    )}
                     {cr.moderation_reason && (
                       <div style={{ fontSize: '0.78rem', color: '#EF4444', background: 'rgba(239, 68, 68, 0.08)', padding: '4px 8px', borderRadius: 4, marginTop: 4 }}>
                         Reason: {cr.moderation_reason}
@@ -1074,7 +1103,7 @@ export default function AdvertiserCampaignDetailsPage() {
                 className="ad-modal-close"
                 onClick={() => {
                   setIsUploadingCreative(false);
-                  setCreativeFile(null);
+                  setArtwork(null); setCreativeFile(null);
                   setUploadError(null);
                 }}
               >
@@ -1090,7 +1119,7 @@ export default function AdvertiserCampaignDetailsPage() {
 
             <form onSubmit={handleUploadCreative}>
               <div className="ad-form-group">
-                <label className="ad-form-label">Select File (Image or Video)</label>
+                <label className="ad-form-label">Select File (Image, Video or MP3)</label>
                 <label className="ad-upload-dropzone" style={{ display: 'block' }}>
                   <input
                     type="file"
@@ -1099,7 +1128,7 @@ export default function AdvertiserCampaignDetailsPage() {
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
                         const file = e.target.files[0];
-                        setCreativeFile(file);
+                        setArtwork(null); setCreativeFile(file);
                         if (!creativeName) setCreativeName(file.name.replace(/\.[^/.]+$/, ''));
                       }
                     }}
@@ -1128,6 +1157,7 @@ export default function AdvertiserCampaignDetailsPage() {
               </div>
 
               <div className="ad-form-group">
+                <AudioArtworkField audio={creativeFile} onChange={setArtwork} />
                 <label className="ad-form-label">Creative Name</label>
                 <input
                   type="text"
@@ -1158,7 +1188,7 @@ export default function AdvertiserCampaignDetailsPage() {
                   className="ad-btn ad-btn-secondary"
                   onClick={() => {
                     setIsUploadingCreative(false);
-                    setCreativeFile(null);
+                    setArtwork(null); setCreativeFile(null);
                     setUploadError(null);
                   }}
                 >

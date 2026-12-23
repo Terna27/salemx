@@ -1,0 +1,6 @@
+BEGIN;
+ALTER TABLE ad_policy
+  ADD COLUMN IF NOT EXISTS audio_enabled boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS audio_tracks integer NOT NULL DEFAULT 3 CHECK (audio_tracks BETWEEN 1 AND 20),
+  ADD COLUMN IF NOT EXISTS audio_hourly integer NOT NULL DEFAULT 5 CHECK (audio_hourly BETWEEN 1 AND 20);
+COMMIT;

@@ -3397,6 +3397,8 @@ func main() {
 	mux.Handle("GET /api/v1/admin/advertising/performance", adminAdsAuth(policy.Report))
 	mux.Handle("GET /api/v1/admin/advertising/policy", adminAdsAuth(policy.ServeHTTP))
 	mux.Handle("PATCH /api/v1/admin/advertising/policy", adminAdsAuth(policy.ServeHTTP))
+	mux.Handle("PATCH /api/v1/admin/advertising/audio-policy", adminAdsAuth(policy.AudioSettings))
+	mux.HandleFunc("GET /api/v1/ads/audio-policy", policy.AudioSettings)
 	// Public Ad Delivery & Measurement
 	mux.Handle("GET /api/v1/ads/delivery", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(adDeliveryHandler.GetDelivery)))
 	mux.Handle("POST /api/v1/ads/events", middleware.OptionalJWTAuth(jwtService, http.HandlerFunc(adDeliveryHandler.RecordEvent)))

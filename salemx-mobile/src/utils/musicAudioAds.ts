@@ -2,6 +2,19 @@ import type { AdDeliveryItem } from "../types/ads";
 
 export const MUSIC_AUDIO_AD_PLACEMENT = "music_audio_interstitial";
 export const TRACKS_PER_AUDIO_AD = 3;
+export const DEFAULT_AUDIO_POLICY = {
+  enabled: true, tracks: TRACKS_PER_AUDIO_AD, hourly: 5,
+};
+export type AudioPolicy = typeof DEFAULT_AUDIO_POLICY;
+
+export function validAudioPolicy(value: unknown): value is AudioPolicy {
+  if (!value || typeof value !== "object") return false;
+  const p = value as AudioPolicy;
+  return typeof p.enabled === "boolean" &&
+    Number.isInteger(p.tracks) && p.tracks >= 1 && p.tracks <= 20 &&
+    Number.isInteger(p.hourly) && p.hourly >= 1 && p.hourly <= 20;
+}
+
 export const MUSIC_AD_FETCH_TIMEOUT_MS = 3500;
 export const MUSIC_AD_LOAD_TIMEOUT_MS = 6000;
 export const MUSIC_AD_IMPRESSION_MIN_MS = 2000;
@@ -9,17 +22,11 @@ export const SEEK_TO_END_THRESHOLD_SECONDS = 5;
 export const SEEK_TO_END_MIN_RATIO = 0.85;
 
 // Track completions determine the break. This limit only counts actual ad starts.
-export function underAudioHourlyCap(starts: readonly number[], now: number): boolean {
-  return starts.filter(t => t > now - 3_600_000).length < 5;
-}
-
-export function skipWait(playedMS:number):number {
-  return Math.max(0, Math.ceil((5000-playedMS)/1000));
+export function underAudioHourlyCap(starts: readonly number[], now: number, limit = 5): boolean {
+  return starts.filter(t => t > now - 3_600_000).length < limit;
 }
 
 export type ActiveAdDisplayState = {
-  skipWaitSeconds: number;
-  skip: () => void;
   openSponsor: () => void;
   ad: AdDeliveryItem;
   isLoading: boolean;
@@ -150,19 +157,20 @@ export function selectEligibleAudioAdCreative(
 }
 
 /**
- * Crossfade must yield on the third completed track so the song finishes
+ * Crossfade must yield at the configured track boundary so the song finishes
  * fully before the voice ad plays without overlapping music.
  */
 export function shouldYieldCrossfadeForAdBreak(params: {
   completedTracksSinceAd: number;
   eligibleForAd: boolean;
   hasNextAutoTrack: boolean;
+  tracksPerBreak?: number;
 }): boolean {
   if (!params.eligibleForAd || !params.hasNextAutoTrack) {
     return false;
   }
 
-  return params.completedTracksSinceAd + 1 >= TRACKS_PER_AUDIO_AD;
+  return params.completedTracksSinceAd + 1 >= (params.tracksPerBreak ?? TRACKS_PER_AUDIO_AD);
 }
 
 /**
@@ -175,6 +183,7 @@ export function evaluateTrackCompletionTransition(params: {
   canCountCompletion: boolean;
   eligibleForAd: boolean;
   hasNextAutoTrack: boolean;
+  tracksPerBreak?: number;
 }): {
   nextCompletedTracksSinceAd: number;
   shouldPlayAd: boolean;
@@ -185,12 +194,12 @@ export function evaluateTrackCompletionTransition(params: {
 
   if (!params.hasNextAutoTrack) {
     return {
-      nextCompletedTracksSinceAd: Math.min(incremented, TRACKS_PER_AUDIO_AD),
+      nextCompletedTracksSinceAd: Math.min(incremented, params.tracksPerBreak ?? TRACKS_PER_AUDIO_AD),
       shouldPlayAd: false,
     };
   }
 
-  if (params.canCountCompletion && params.eligibleForAd && incremented >= TRACKS_PER_AUDIO_AD) {
+  if (params.canCountCompletion && params.eligibleForAd && incremented >= (params.tracksPerBreak ?? TRACKS_PER_AUDIO_AD)) {
     return {
       nextCompletedTracksSinceAd: 0,
       shouldPlayAd: true,
