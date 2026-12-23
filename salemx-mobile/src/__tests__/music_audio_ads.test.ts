@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import type { AdDeliveryItem } from "../types/ads.ts";
 import {
   MUSIC_AUDIO_AD_PLACEMENT,
-  audioBreakDue, skipWait, canServeAds, shouldRecoverAudioAd,
+  DEFAULT_AUDIO_POLICY, validAudioPolicy, underAudioHourlyCap, canServeAds, shouldRecoverAudioAd,
   TRACKS_PER_AUDIO_AD,
   canCountNaturalTrackCompletion,
   computeAdTiming,
@@ -363,17 +364,41 @@ test("computes remaining seconds and Advertisement countdown formatting for 5-10
   assert.equal(formatRemainingAdTime(end.remainingSeconds), "0:00");
 });
 
-test("music breaks require eight minutes and respect rolling hour cap",()=>{
-  const now=5000000;
-  assert.equal(audioBreakDue(479999,[],now),false);
-  assert.equal(audioBreakDue(480000,[],now),true);
-  const recent=[1,2,3,4,5].map(i=>now-i*600000);
-  assert.equal(audioBreakDue(480000,recent,now),false);
-  assert.equal(audioBreakDue(480000,recent,now+600000),true);
+test("music breaks follow tracks three and six without a listening-time minimum", () => {
+  let completed = 0;
+  const starts: number[] = [];
+  const breaks: number[] = [];
+  for (let track = 1; track <= 7; track++) {
+    const now = track * 60_000;
+    const transition = evaluateTrackCompletionTransition({
+      completedTracksSinceAd: completed,
+      canCountCompletion: true,
+      eligibleForAd: underAudioHourlyCap(starts, now),
+      hasNextAutoTrack: true,
+    });
+    completed = transition.nextCompletedTracksSinceAd;
+    if (transition.shouldPlayAd) {
+      starts.push(now);
+      breaks.push(track);
+    }
+  }
+  assert.deepEqual(breaks, [3, 6]);
 });
 
-test("skip unlocks after five seconds of playback",()=>{
-  assert.deepEqual([0,4999,5000,12000].map(skipWait),[5,1,0,0]);
+test("five ad starts block further breaks until the oldest leaves the rolling hour", () => {
+  const now = 5_000_000;
+  const recent = [1, 2, 3, 4, 5].map(i => now - i * 600_000);
+  assert.equal(underAudioHourlyCap(recent, now), false);
+  assert.equal(underAudioHourlyCap(recent, now + 600_000), true);
+});
+
+test("music ads expose the sponsor link without a skip action or countdown", () => {
+  for (const file of ["components/playback/MiniPlayer.tsx", "screens/playback/NowPlayingScreen.tsx", "context/PlaybackContext.tsx"]) {
+    const source = readFileSync(new URL("../" + file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /activeAd[?.]+skip|skipWait|skipSeconds|Skip ad|Skip in /i);
+  }
+  const player = readFileSync(new URL("../screens/playback/NowPlayingScreen.tsx", import.meta.url), "utf8");
+  assert.match(player, /activeAd.openSponsor/);
 });
 
 test('a disqualified finish cannot start an overdue break', () => {
@@ -413,4 +438,30 @@ test("audio deadline respects pause, cancellation and replacement", () => {
   assert.equal(shouldRecoverAudioAd(2, 2, true, true, false, true), false);
   assert.equal(shouldRecoverAudioAd(2, 2, false, false, false, true), false);
   assert.equal(shouldRecoverAudioAd(2, 3, false, true, true, false), false);
+});
+
+test("dashboard policy validates type and range before replacing defaults", () => {
+  assert.ok(validAudioPolicy(DEFAULT_AUDIO_POLICY));
+  assert.ok(validAudioPolicy({enabled:false, tracks:1, hourly:20}));
+  for (const changes of [{tracks:0}, {tracks:1.5}, {hourly:21}, {enabled:"false"}]) {
+    assert.equal(validAudioPolicy({...DEFAULT_AUDIO_POLICY,...changes}),false);
+  }
+});
+
+test("crossfade and automatic playback agree at configurable track boundaries", () => {
+  for (const tracksPerBreak of [1, 2, 3, 7, 20]) {
+    for (let n = 0; n < tracksPerBreak; n++) {
+      const input = {tracksPerBreak, completedTracksSinceAd:n, eligibleForAd:true,
+        hasNextAutoTrack:true, canCountCompletion:true};
+      const due = n + 1 === tracksPerBreak;
+      assert.equal(shouldYieldCrossfadeForAdBreak(input),due);
+      assert.equal(evaluateTrackCompletionTransition(input).shouldPlayAd,due);
+      assert.equal(evaluateTrackCompletionTransition({...input,eligibleForAd:false}).shouldPlayAd,false);
+    }
+  }
+});
+
+test("custom hourly cap respects the configured limit", () => {
+  assert.equal(underAudioHourlyCap([100,200],300,2),false);
+  assert.equal(underAudioHourlyCap([100,200],300,3),true);
 });

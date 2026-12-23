@@ -1,3 +1,4 @@
+import { AudioArtworkField, uploadArtwork } from './AudioArtworkField';
 import { phase } from '../../lib/campaignSchedule';
 import { useEffect, useState } from 'react';
 import { NavLink, useNavigate, useSearchParams } from 'react-router-dom';
@@ -81,6 +82,7 @@ export default function AdvertiserNewCampaignPage() {
   const [endDate, setEndDate] = useState('');
 
   // Step 4: Creative Upload (Optional during creation)
+  const [artwork, setArtwork] = useState<File | null>(null);
   const [creativeFile, setCreativeFile] = useState<File | null>(null);
   const [creativeName, setCreativeName] = useState('');
   const [destinationUrl, setDestinationUrl] = useState('');
@@ -271,13 +273,21 @@ export default function AdvertiserNewCampaignPage() {
 
       // If user provided a creative file, upload it immediately
       if (creativeFile) {
-        try { await uploadCreativeMedia(
+        try { const saved = await uploadCreativeMedia(
           createdCampaignId,
           creativeFile,
           creativeName.trim() || creativeFile.name,
           destinationUrl.trim(),
           token,
-        ); } catch (error) {
+        );
+        if (artwork && saved.media_type === 'audio') {
+          try {
+            await uploadArtwork(createdCampaignId, saved.id, artwork, saved.destination_url, token);
+          } catch {
+            window.alert('MP3 saved. Banner upload failed. Use Add or replace banner on the audio card.');
+          }
+        }
+        } catch (error) {
           const reason = error instanceof Error ? error.message : 'Upload failed';
           window.alert(`Draft saved. ${reason}\nRetry the upload on the campaign page.`);
         }
@@ -665,7 +675,7 @@ export default function AdvertiserNewCampaignPage() {
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     const file = e.target.files[0];
-                    setCreativeFile(file);
+                    setArtwork(null); setCreativeFile(file);
                     if (!creativeName) setCreativeName(file.name.replace(/\.[^/.]+$/, ''));
                   }
                 }}
@@ -697,6 +707,7 @@ export default function AdvertiserNewCampaignPage() {
             </label>
           </div>
 
+          <AudioArtworkField audio={creativeFile} onChange={setArtwork} />
           {creativeFile && (
             <div className="ad-form-grid-2">
               <div className="ad-form-group">

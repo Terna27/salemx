@@ -1,3 +1,4 @@
+import AudioSettings from "./AudioSettings";
 import {useEffect,useState} from 'react';
 import {request} from '../../../lib/api';
 
@@ -31,7 +32,8 @@ export default function DeliverySettings({token}:{token:string}) {
     }catch{setMessage('Could not save. Check the limits and retry.')}
     finally{setBusy(false)}
   }
-  return <form onSubmit={e=>{e.preventDefault();void save()}}>
+  return <>
+    <form onSubmit={e=>{e.preventDefault();void save()}}>
     <fieldset disabled={busy} style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:18,border:'1px solid #8886',borderRadius:12,padding:20,marginBlock:20}}>
       <legend>Ad delivery</legend>
       <label><input type="checkbox" checked={value.enabled} onChange={e=>change({...value,enabled:e.target.checked})}/> Serve campaign ads</label>
@@ -41,6 +43,8 @@ export default function DeliverySettings({token}:{token:string}) {
       <small>Limits apply per campaign for each signed-in account. Turning delivery off stops new requests from receiving ads, including for guests.</small>
       <output>{message}</output>
     </fieldset>
+    </form>
+    <AudioSettings token={token} />
     <section style={{overflowX:'auto'}}>
       <h3>Campaign performance · Last 7 days</h3>
       {report || <table style={{width:'100%',textAlign:'left'}}>
@@ -49,5 +53,5 @@ export default function DeliverySettings({token}:{token:string}) {
       </table>}
       <small>Top 50 campaigns by recorded impressions. These counts are for reporting only.</small>
     </section>
-  </form>
+  </>
 }

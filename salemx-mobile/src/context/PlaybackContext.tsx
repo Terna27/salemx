@@ -1,5 +1,7 @@
+import { AudioAdBanner } from "../components/playback/AudioAdBanner";
 import { Linking } from "react-native";
-import { audioBreakDue, skipWait, shouldRecoverAudioAd } from "../utils/musicAudioAds";
+import { apiRequest as getAudioSettings } from "../api/client";
+import { DEFAULT_AUDIO_POLICY, validAudioPolicy, underAudioHourlyCap, shouldRecoverAudioAd } from "../utils/musicAudioAds";
 import { AppState } from 'react-native';
 import { crossfadeGains, crossfadeDuration, validCrossfadeSeconds } from '../utils/crossfade';
 import type { AudioPlayer } from 'expo-audio';
@@ -58,7 +60,6 @@ import {
   MUSIC_AUDIO_AD_PLACEMENT,
   selectEligibleAudioAdCreative,
   shouldYieldCrossfadeForAdBreak,
-  TRACKS_PER_AUDIO_AD,
 } from "../utils/musicAudioAds";
 import {
   DEFAULT_MUSIC_QUALITY,
@@ -316,7 +317,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const playbackInstanceIDRef = useRef(0);
   const countedInstanceIDRef = useRef(0);
   const seekDisqualifiedRef = useRef(false);
-  const musicMS = useRef(0);
   const breaks = useRef<number[]>([]);
   const accountKey = useRef(user?.id);
 
@@ -705,9 +705,47 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     (target: Extract<PendingAdResumeTarget, { kind: "radio" }>) => void
   >(() => {});
 
+  const audioPolicy = useRef(DEFAULT_AUDIO_POLICY);
+  useEffect(() => {
+    let live = true;
+    let pending: AbortController | null = null;
+    const refresh = async () => {
+      if (pending || AppState.currentState === "background") return;
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const data = await getAudioSettings<unknown>("/api/v1/ads/audio-policy", {
+          signal: controller.signal,
+        });
+        if (live && validAudioPolicy(data)) {
+          audioPolicy.current = data;
+          if (!data.enabled) completedTracksSinceAdRef.current = 0;
+        }
+      } catch {
+        // Keep the last valid schedule. Delivery still requires server approval.
+      } finally {
+        clearTimeout(timeout);
+        pending = null;
+      }
+    };
+    void refresh();
+    const interval = setInterval(() => { void refresh(); }, 60_000);
+    const sub = AppState.addEventListener("change", state => {
+      if (state === "active") void refresh();
+    });
+    return () => {
+      live = false;
+      pending?.abort();
+      clearInterval(interval);
+      sub.remove();
+    };
+  }, []);
+
   const isAdEligibleNow = useCallback(
     () =>
-      audioBreakDue(musicMS.current, breaks.current, Date.now()) && isEligibleForMusicAudioAd({
+      audioPolicy.current.enabled &&
+      underAudioHourlyCap(breaks.current, Date.now(), audioPolicy.current.hourly) && isEligibleForMusicAudioAd({
         authStatus,
         premiumActive,
         premiumStatusKnown,
@@ -812,7 +850,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      if (!candidateAd) {
+      if (!candidateAd || !audioPolicy.current.enabled) {
         resumeAfterAdBreakRef.current();
         return;
       }
@@ -1291,7 +1329,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
  cancelSleep();
     cancelAdBreak();
     completedTracksSinceAdRef.current = 0;
-    musicMS.current = 0;
     failedDataSaverByTrackRef.current.clear();
     activeStreamSelectionRef.current = null;
     invalidateRadio();
@@ -1359,7 +1396,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
           const positionDelta = (playerStatus.currentTime - lastAdPosition.current) * 1000;
           const elapsedMS = Math.max(0, Math.min(1500, now - previousAdSample, positionDelta));
           if (adPlayedMSRef.current === 0 && elapsedMS > 0) {
-            musicMS.current = 0;
             breaks.current = [...breaks.current.filter(t => t > now - 3600000),now];
           }
           adPlayedMSRef.current += elapsedMS;
@@ -1390,10 +1426,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     }
 
     const previousSample = lastSampleAtRef.current;
-    if (previousSample !== null && playerStatus.playing && !playerStatus.isBuffering && latestPlayingRef.current &&
-        playableKind === "music" && !partyModeRef.current && !premiumActive && !pendingAdTargetRef.current) {
-      musicMS.current += Math.min(1500, Math.max(0, now - previousSample));
-    }
 
     latestPositionMSRef.current = Math.max(
       0,
@@ -1424,8 +1456,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     lastSampleAtRef.current = now;
   }, [
     clearAdLoadTimeout,
-    premiumActive,
-    playableKind,
     playerStatus.isBuffering,
     localPlaybackError,
     playerStatus.currentTime,
@@ -1518,7 +1548,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     const changed = accountKey.current !== user?.id;
     accountKey.current = user?.id;
     if (changed || premiumActive) {
-      musicMS.current = 0;
       completedTracksSinceAdRef.current = 0;
       if (changed) {
         breaks.current = [];
@@ -1610,8 +1639,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
     if (nextIndex >= 0 && nextIndex < activeQueueLength) {
       const transition = evaluateTrackCompletionTransition({
+        tracksPerBreak: audioPolicy.current.tracks,
         completedTracksSinceAd: completedTracksSinceAdRef.current,
-        canCountCompletion: canCount,
+        canCountCompletion: canCount && audioPolicy.current.enabled,
         eligibleForAd: eligible,
         hasNextAutoTrack: true,
       });
@@ -1624,8 +1654,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       }
     } else if (autoplayEnabled && repeatMode === "off") {
       const transition = evaluateTrackCompletionTransition({
+        tracksPerBreak: audioPolicy.current.tracks,
         completedTracksSinceAd: completedTracksSinceAdRef.current,
-        canCountCompletion: canCount,
+        canCountCompletion: canCount && audioPolicy.current.enabled,
         eligibleForAd: eligible,
         hasNextAutoTrack: true,
       });
@@ -1634,8 +1665,9 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
       void requestRadio("continue", { shouldPlayAd: transition.shouldPlayAd });
     } else {
       const transition = evaluateTrackCompletionTransition({
+        tracksPerBreak: audioPolicy.current.tracks,
         completedTracksSinceAd: completedTracksSinceAdRef.current,
-        canCountCompletion: canCount,
+        canCountCompletion: canCount && audioPolicy.current.enabled,
         eligibleForAd: eligible,
         hasNextAutoTrack: false,
       });
@@ -1671,7 +1703,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
    const remaining=playerStatus.duration-playerStatus.currentTime;
    const nextSelection=selectMusicStream(track,musicQuality,failedDataSaverByTrackRef.current);
    if(target<0||target===currentIndex||!nextSelection.url||playerStatus.duration<=0)return;
-   if(shouldYieldCrossfadeForAdBreak({completedTracksSinceAd:completedTracksSinceAdRef.current,eligibleForAd:isAdEligibleNow(),hasNextAutoTrack:true})){
+   if(shouldYieldCrossfadeForAdBreak({tracksPerBreak:audioPolicy.current.tracks,completedTracksSinceAd:completedTracksSinceAdRef.current,eligibleForAd:isAdEligibleNow(),hasNextAutoTrack:true})){
     if(preparedFade.current)cancelFade.current();return;
    }
    const key=`${currentTrack.id}:${currentIndex}:${target}:${track.id}:${nextSelection.url}`;
@@ -1709,7 +1741,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
      outgoing.pause();outgoing.volume=1;incoming.volume=1;activePlayerRef.current=prepared.slot;setActivePlayer(prepared.slot);
      preparedFade.current=null;fadeRunning.current=false;setCrossfadeActive(false);previousDidJustFinishRef.current=false;
      if(canCountNaturalTrackCompletion({playableKind:'music',partyMode:partyModeRef.current,isPlayingAd:Boolean(activeAdBreakRef.current),hasPlaybackError:false,seekDisqualified:seekDisqualifiedRef.current,alreadyCounted:countedInstanceIDRef.current===playbackInstanceIDRef.current,sleepMode:sleepRef.current.mode})){
-      countedInstanceIDRef.current=playbackInstanceIDRef.current;completedTracksSinceAdRef.current+=1;
+      countedInstanceIDRef.current=playbackInstanceIDRef.current;if(audioPolicy.current.enabled)completedTracksSinceAdRef.current+=1;
      }
      startNewTrackInstance();
      activeStreamSelectionRef.current=prepared.selection;
@@ -1789,12 +1821,6 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
 
     return {
       ad: activeAdBreak.ad,
-      skipWaitSeconds: skipWait(adPlayedMSRef.current),
-      skip: () => {
-        if (activeAdBreakRef.current?.breakID === activeAdBreak.breakID && !skipWait(adPlayedMSRef.current)) {
-          resumeAfterAdBreakRef.current();
-        }
-      },
       openSponsor: () => {
         const {ad,breakID} = activeAdBreak;
         if (activeAdBreakRef.current?.breakID !== breakID || !/^https:\/\//i.test(ad.destination_url)) return;
@@ -2231,6 +2257,10 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   return (
     <PlaybackContext.Provider value={value}>
       {children}
+      {activeAd && activeAdBreak && (
+        <AudioAdBanner key={activeAdBreak.breakID} state={activeAd}
+          playing={playerStatus.playing} toggle={togglePlayPause} />
+      )}
     </PlaybackContext.Provider>
   );
 }
