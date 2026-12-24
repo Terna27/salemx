@@ -1,54 +1,148 @@
-import {directCheckout} from '../../utils/premiumAccess';
-import {useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,AppState,Linking,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {getPaystackPremiumConfig,startPaystackPremium,verifyPaystackPremium,type PaystackPremiumConfig} from '../../api/premium';
 import {useAuth} from '../../context/AuthContext';
 import {usePremium} from '../../context/PremiumContext';
 import {getAPIErrorMessage} from '../../api/errorMessages';
-import {colors} from '../../theme';
-// Direct-distribution builds only. Play builds must not expose an unapproved external checkout.
-export const paystackCheckoutVisible=(platform:string,distribution:string|undefined)=>directCheckout(platform,distribution);
-export function PaystackPremiumOptions(){const allowed=paystackCheckoutVisible(Platform.OS,process.env.EXPO_PUBLIC_APP_DISTRIBUTION);const {user}=useAuth();const premium=usePremium();const account=String(user?.id??'');const [config,setConfig]=useState<PaystackPremiumConfig|null>(null),[reference,setReference]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');const key=`@salemx:paystack-premium:${account}`;const accountRef=useRef(account);accountRef.current=account;const busyRef=useRef(false);
- useEffect(()=>{let alive=true;setReference('');setConfig(null);setError('');setBusy(false);busyRef.current=false;if(allowed&&account){void getPaystackPremiumConfig().then(value=>{if(alive)setConfig(value)}).catch(err=>{if(alive)setError(getAPIErrorMessage(err))});void AsyncStorage.getItem(key).then(value=>{if(alive)setReference(value??'')}).catch(()=>{})}return()=>{alive=false}},[allowed,account,key]);
- const verifyRef=useRef(verify);
- verifyRef.current=verify;
- useEffect(()=>{
-   if(!allowed || !reference) return;
-   const sub=AppState.addEventListener('change', state=>{
-     if(state==='active') void verifyRef.current();
-   });
-   return ()=>sub.remove();
- },[allowed,reference]);
- const sandboxBlocked = __DEV__ && config?.mode !== 'test';
- if(!allowed)return null;
- async function checkout(period:'monthly'|'annual'){if(sandboxBlocked || busyRef.current || reference || !premium.status || !config?.enabled)return;const target=account;busyRef.current=true;setBusy(true);setError('');try{const value=await startPaystackPremium(period);if(!/^https:\/\/checkout\.paystack\.com\//.test(value.authorization_url))throw Error('Checkout unavailable.');await AsyncStorage.setItem(key,value.reference);if(accountRef.current!==target)return;setReference(value.reference);await Linking.openURL(value.authorization_url)}catch(err){if(accountRef.current===target)setError(getAPIErrorMessage(err))}finally{if(accountRef.current===target){busyRef.current=false;setBusy(false)}}}
- async function verify(){if(busyRef.current||!reference)return;const target=account;busyRef.current=true;setBusy(true);setError('');try{const next=await verifyPaystackPremium(reference);if(accountRef.current!==target)return;await premium.refresh();if(accountRef.current!==target)return;if(next.active){await AsyncStorage.removeItem(key);setReference('')}}catch(err){if(accountRef.current===target)setError(getAPIErrorMessage(err))}finally{if(accountRef.current===target){busyRef.current=false;setBusy(false)}}}
- const price=(amount:number)=>{try{return new Intl.NumberFormat(undefined,{style:'currency',currency:config?.currency??'NGN'}).format(amount/100)}catch{return `${config?.currency} ${(amount/100).toFixed(2)}`}};
- return <View style={styles.card}>
-   <Text style={styles.heading}>{premium.active ? 'Extend Premium' : 'Choose your plan'}</Text>
-   <Text style={styles.copy}>Paystack · One payment. No automatic debit.</Text>
-   <Text style={styles.accent}>{config?.enabled ? config.mode === 'test' ? 'Test mode' : 'Real payments may apply' : ''}</Text>
-   {!config && !error && <ActivityIndicator />}
-   {config && !config.enabled && <Text style={styles.copy}>Paystack plans are currently unavailable.</Text>}
-   {!premium.status && <Text style={styles.copy}>Verify your subscription status before checkout.</Text>}
-   {config?.enabled && sandboxBlocked && <Text style={styles.copy}>Development checkout requires a Paystack test server.</Text>}
-   {config?.enabled && !sandboxBlocked && !reference && (['monthly','annual'] as const).map(period=>
-     <Pressable key={period} accessibilityRole="button" disabled={busy || !premium.status}
-       style={styles.button} onPress={()=>void checkout(period)}>
-       <Text style={styles.accent}>{period==='monthly'?'Monthly':'Annual'} · {price(config[period==='monthly'?'monthly_amount':'annual_amount'])}</Text>
-     </Pressable>)}
-   {!!reference && <>
-     <Text style={styles.copy}>A checkout is pending. Verify it before making another payment.</Text>
-     <Pressable accessibilityRole="button" disabled={busy} style={styles.button} onPress={()=>void verify()}>
-       <Text style={styles.accent}>Verify payment</Text>
-     </Pressable>
-     <Pressable disabled={busy} accessibilityRole="button" style={styles.button} onPress={()=>{
-       void AsyncStorage.removeItem(key).then(()=>setReference('')).catch(()=>setError('Could not clear checkout.'));
-     }}><Text style={styles.copy}>I cancelled without paying · Show plans</Text></Pressable>
-   </>}
-   {busy && <ActivityIndicator color={colors.primaryOrange}/>}
-   {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
- </View>
+import {directCheckout} from '../../utils/premiumAccess';
+import {annualSaving,confirmedPayment} from '../../utils/premiumCheckout';
+
+export const paystackCheckoutVisible = directCheckout;
+type Period = 'monthly'|'annual';
+export function PaystackPremiumOptions({onPaid}:{onPaid:()=>void}) {
+  const premium = usePremium();
+  const account = String(useAuth().user?.id ?? '');
+  const key = '@salemx:paystack-premium:' + account;
+  const allowed = directCheckout(Platform.OS,process.env.EXPO_PUBLIC_APP_DISTRIBUTION);
+  const [config,setConfig] = useState<PaystackPremiumConfig|null>(null);
+  const [period,setPeriod] = useState<Period>('monthly');
+  const [reference,setReference] = useState('');
+  const [ready,setReady] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const current = useRef('');
+  const locked = useRef(false);
+  const verifyRef = useRef(verify);
+  verifyRef.current = verify;
+  const blocked = __DEV__ && config?.mode !== 'test';
+
+  useEffect(()=>{
+    if (!allowed || !account) return;
+    current.current = account;
+    let live = true;
+    void getPaystackPremiumConfig().then(c=>{if(live)setConfig(c);})
+      .catch(e=>{if(live)setError(getAPIErrorMessage(e));});
+    void AsyncStorage.getItem(key).then(saved=>{
+      if (!live) return;
+      setReady(true);
+      if (saved) {setReference(saved); void verifyRef.current(saved);}
+    }).catch(()=>{if(live)setError('Unable to check previous payments. Reopen Premium.');});
+    const listener = AppState.addEventListener('change',state=>{
+      if (state==='active') void verifyRef.current();
+    });
+    const link = Linking.addEventListener('url',({url})=>{
+      if (/^salemx(?:-dev)?:\/\/premium-return\/?$/.test(url)) void verifyRef.current();
+    });
+    return ()=>{live=false;current.current='';listener.remove();link.remove();};
+  },[allowed,account,key]);
+
+  async function verify(ref=reference) {
+    if (!ref || locked.current || current.current!==account) return;
+    locked.current=true; setBusy(true); setError('');
+    try {
+      const result = await verifyPaystackPremium(ref);
+      if (!confirmedPayment(account,current.current,ref,result)) {
+        if (current.current===account) setError('Payment is still pending. Check again shortly.');
+        return;
+      }
+      await premium.refresh();
+      if(current.current!==account)return;
+      await AsyncStorage.removeItem(key);
+      if(current.current===account){setReference('');onPaid();}
+    } catch(e) {if(current.current===account)setError(getAPIErrorMessage(e));}
+    finally {locked.current=false;if(current.current===account)setBusy(false);}
+  }
+
+  async function checkout() {
+    if (locked.current || !ready || reference || blocked || !config?.enabled || !premium.status) return;
+    locked.current=true;setBusy(true);setError('');
+    try {
+      const client = Platform.OS==='android'
+        ? Constants.expoConfig?.android?.package==='com.salemx.music.dev' ? 'development' : 'android'
+        : undefined;
+      const result = await startPaystackPremium(period,client);
+      if (!/^https:\/\/checkout\.paystack\.com\//.test(result.authorization_url) || !result.reference)
+        throw Error('Checkout unavailable.');
+      await AsyncStorage.setItem(key,result.reference);
+      if (current.current!==account) return;
+      setReference(result.reference);
+      await Linking.openURL(result.authorization_url);
+    } catch(e) {if(current.current===account)setError(getAPIErrorMessage(e));}
+    finally {locked.current=false;if(current.current===account)setBusy(false);}
+  }
+
+  if (!allowed) return null;
+  const price = (amount:number)=>{
+    const currency = config?.currency || 'NGN';
+    const digits = (amount/100).toLocaleString('en-NG',{maximumFractionDigits:2});
+    return (currency==='NGN'?'₦':currency+' ')+digits;
+  };
+  const savings = config ? annualSaving(config.monthly_amount,config.annual_amount) : 0;
+  return <View style={{gap:12,marginVertical:16}}>
+    <View style={s.line}>
+      <Text style={s.title}>{reference?'Confirm payment':premium.active?'Extend your pass':'Choose your plan'}</Text>
+      {config?.mode==='test' && <Text style={s.tag}>TEST MODE</Text>}
+    </View>
+    {reference ? <>
+      <Text style={s.muted}>Checking your Paystack payment. You can verify again without paying twice.</Text>
+      <Pressable disabled={busy} accessibilityRole="button" style={s.pay} onPress={()=>void verify()}>
+        <Text style={s.cta}>{busy?'Verifying…':'Verify payment'}</Text>
+      </Pressable>
+      <Pressable disabled={busy} onPress={()=>void AsyncStorage.removeItem(key).then(()=>{setReference('');setError('');}).catch(()=>setError('Try again.'))}>
+        <Text style={[s.muted,{textAlign:'center',padding:12}]}>I cancelled without paying</Text>
+      </Pressable>
+    </> : !config || !ready ? (!error && <ActivityIndicator color="#ff934e"/>) :
+      !config.enabled ? <Text style={s.muted}>Plans are temporarily unavailable.</Text> :
+      blocked ? <Text style={s.muted}>Development checkout requires Paystack test mode.</Text> : <>
+      {(['monthly','annual'] as const).map(value=>{
+        const selected = period===value;
+        const annual = value==='annual';
+        return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} disabled={busy}
+          key={value} onPress={()=>setPeriod(value)} style={[s.plan,selected && s.selected]}>
+          <Ionicons name={selected?'radio-button-on':'radio-button-off'} size={22} color={selected?'#ff9053':'#9896a7'}/>
+          <View style={{flex:1}}>
+            <Text style={s.planTitle}>{annual?'Annual':'Monthly'}</Text>
+            <Text style={annual && savings ? s.save : s.muted}>{annual && savings ? 'Save '+price(savings) : annual?'12 months':'1 month'}</Text>
+          </View>
+          <Text style={s.amount}>{price(annual?config.annual_amount:config.monthly_amount)}</Text>
+        </Pressable>;
+      })}
+      <Pressable accessibilityRole="button" disabled={busy || !premium.status} onPress={()=>void checkout()}
+        style={({pressed})=>({opacity:pressed || busy || !premium.status ? 0.6 : 1})}>
+        <LinearGradient colors={['#ffb85b','#ff7944']} start={{x:0,y:0}} end={{x:1,y:1}} style={s.pay}>
+          <Text style={s.cta}>{busy?'Opening Paystack…':!premium.status?'Checking membership…':'Continue with '+(period==='annual'?'annual':'monthly')}</Text>
+          <Ionicons name="arrow-forward" size={20} color="#231407"/>
+        </LinearGradient>
+      </Pressable>
+      <Text style={[s.muted,{textAlign:'center'}]}>Paystack  ·  One payment  ·  No automatic renewal</Text>
+    </>}
+    {!!error && <Text accessibilityRole="alert" style={{color:'#ff9c90'}}>{error}</Text>}
+  </View>;
 }
-const styles=StyleSheet.create({card:{padding:16,backgroundColor:colors.nightshade,borderRadius:10,marginVertical:12},heading:{fontSize:20,fontWeight:'800',color:colors.textPrimary},copy:{color:colors.textSecondary,lineHeight:21,marginVertical:8},button:{minHeight:44,padding:12,backgroundColor:colors.surfaceElevated,borderRadius:10,marginVertical:6},accent:{color:colors.primaryOrange,fontWeight:'700'},error:{color:colors.error}});
+const s=StyleSheet.create({
+  line:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8},
+  title:{fontSize:21,fontWeight:'800',color:'#fff'},
+  tag:{backgroundColor:'#35291e',color:'#ffc283',padding:7,borderRadius:8,fontWeight:'800',fontSize:10,letterSpacing:1},
+  plan:{flexDirection:'row',alignItems:'center',gap:12,padding:16,borderRadius:18,borderWidth:1,borderColor:'#383743',backgroundColor:'#1c1c25'},
+  selected:{backgroundColor:'#30211e',borderColor:'#ff915c'},
+  planTitle:{color:'white',fontSize:17,fontWeight:'700'},
+  muted:{color:'#bdb9c6',fontSize:13,lineHeight:20},
+  save:{color:'#95ecc2',fontSize:13,lineHeight:20,fontWeight:'600'},
+  amount:{color:'#fff',fontSize:20,fontWeight:'800',letterSpacing:-0.6,flexShrink:1},
+  pay:{minHeight:54,borderRadius:27,backgroundColor:'#ffa452',alignItems:'center',justifyContent:'center',gap:10,flexDirection:'row'},
+  cta:{fontWeight:'800',fontSize:16,color:'#241304'},
+});

@@ -6,5 +6,5 @@ export const getPremiumConfig=()=>authApi.get<PremiumConfig>('/api/v1/premium/co
 export const verifyPremiumPurchase=(purchase_token:string)=>authApi.post<PremiumStatus>('/api/v1/me/premium/verify',{purchase_token});
 export type PaystackPremiumConfig={mode?:'test'|'live';enabled:boolean;currency:string;monthly_amount:number;annual_amount:number;renewal:'manual'};
 export const getPaystackPremiumConfig=()=>authApi.get<PaystackPremiumConfig>('/api/v1/premium/paystack/config');
-export const startPaystackPremium=(period:'monthly'|'annual')=>authApi.post<{authorization_url:string;reference:string}>('/api/v1/premium/paystack/checkout',{period});
+export const startPaystackPremium=(period:'monthly'|'annual',client?:'android'|'development')=>authApi.post<{authorization_url:string;reference:string}>('/api/v1/premium/paystack/checkout',{period,client});
 export const verifyPaystackPremium=(reference:string)=>authApi.post<PremiumStatus>('/api/v1/premium/paystack/verify',{reference});

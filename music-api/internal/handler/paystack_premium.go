@@ -9,6 +9,7 @@ import (
 	"io"
 	"music-api/internal/services"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -41,6 +42,7 @@ func (h *PaystackPremiumHandler) Initialize(w http.ResponseWriter, r *http.Reque
 	}
 	var body struct {
 		Period string `json:"period"`
+		Client string `json:"client"`
 	}
 	if !collaborationBody(w, r, &body) {
 		return
@@ -56,7 +58,20 @@ func (h *PaystackPremiumHandler) Initialize(w http.ResponseWriter, r *http.Reque
 		WriteError(w, 409, "SUBSCRIPTION_EXISTS", "You already have Google Play Premium. Manage that subscription first.")
 		return
 	}
-	checkout, reference, err := h.Service.Initialize(ctx, user, body.Period)
+	// Change only this request's callback. Browser checkout keeps the default.
+	service := *h.Service
+	if appReturn(body.Client) != "" {
+		callback, parseErr := url.Parse(service.Callback)
+		if parseErr != nil {
+			premiumError(w, services.ErrPremiumUnavailable)
+			return
+		}
+		query := callback.Query()
+		query.Set("mobile", body.Client)
+		callback.RawQuery = query.Encode()
+		service.Callback = callback.String()
+	}
+	checkout, reference, err := service.Initialize(ctx, user, body.Period)
 	if err != nil {
 		paystackError(w, err)
 		return
@@ -132,5 +147,30 @@ func (h *PaystackPremiumHandler) Page(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	if target := appReturn(r.URL.Query().Get("mobile")); target != "" {
+		// Only fixed app links. The app verifies its own saved reference.
+		const page = `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Return to SalemX</title><style nonce="NONCE_VALUE">
+body{background:#14111a;color:#fff5e6;font:16px system-ui;display:grid;place-items:center;min-height:95vh;text-align:center}
+main{max-width:25rem;padding:24px}b{color:#ff9567}p{line-height:1.6;color:#cabfce}
+a{display:inline-block;padding:16px 26px;background:#ff995e;color:#20121b;border-radius:40px;text-decoration:none;font-weight:750}
+</style><main><b>SalemX Premium</b><h1>Back to your music</h1>
+<p>Open SalemX to verify your payment. If the app stays closed, switch back to Premium and tap Verify payment.</p>
+<a href="APP_TARGET">Return to SalemX</a></main>
+<script nonce="NONCE_VALUE">location.replace("APP_TARGET")</script></html>`
+		io.WriteString(w, strings.NewReplacer("NONCE_VALUE", nonce, "APP_TARGET", target).Replace(page))
+		return
+	}
 	io.WriteString(w, strings.ReplaceAll(premiumPaystackPage, "NONCE_VALUE", nonce))
+}
+
+func appReturn(client string) string {
+	switch client {
+	case "android":
+		return "salemx://premium-return"
+	case "development":
+		return "salemx-dev://premium-return"
+	}
+	return ""
 }

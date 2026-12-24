@@ -6,15 +6,19 @@ import {useAuth} from './AuthContext';
 import {getPremiumConfig,getPremiumStatus,verifyPremiumPurchase,type PremiumConfig,type PremiumStatus} from '../api/premium';
 import {getAPIErrorMessage} from '../api/errorMessages';
 type Billing=typeof import('expo-iap');
-type Value={active:boolean;status:PremiumStatus|null;config:PremiumConfig|null;products:ProductSubscriptionAndroid[];busy:boolean;error:string;refresh:()=>Promise<void>;buy:(product:string)=>Promise<void>;restore:()=>Promise<void>;nativeAvailable:boolean};
+type Value={purchaseVersion:number;active:boolean;status:PremiumStatus|null;config:PremiumConfig|null;products:ProductSubscriptionAndroid[];busy:boolean;error:string;refresh:()=>Promise<void>;buy:(product:string)=>Promise<void>;restore:()=>Promise<void>;nativeAvailable:boolean};
 const Context=createContext<Value|null>(null);
 export function PremiumProvider({children}:PropsWithChildren){
+ const [purchaseVersion, setPurchaseVersion]=useState(0);
  const auth=useAuth();const account=auth.status==='authenticated'?String(auth.user?.id??''):'';const accountRef=useRef(account);accountRef.current=account;
  const [status,setStatus]=useState<PremiumStatus|null>(null),[owner,setOwner]=useState(''),[config,setConfig]=useState<PremiumConfig|null>(null),[products,setProducts]=useState<ProductSubscriptionAndroid[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[nativeAvailable,setNativeAvailable]=useState(false);
  const sdk=useRef<Billing|null>(null);const verifying=useRef(new Set<string>());const busyRef=useRef(false);const configOwner=useRef('');
  const revision=useRef(0);
  const refresh=useCallback(async()=>{if(!account)return;const target=account;const request=++revision.current;try{const [next,settings]=await Promise.all([getPremiumStatus(),getPremiumConfig().catch(()=>null)]);if(accountRef.current!==target||request!==revision.current)return;setStatus(next);setOwner(target);setConfig(settings);configOwner.current=target;setError('')}catch(err){if(accountRef.current===target && request===revision.current){setStatus(null);setError(getAPIErrorMessage(err))}}},[account]);
- const verify=useCallback(async(purchase:Purchase)=>{const target=account;if(purchase.purchaseState==='pending'){if(accountRef.current===target){setError('Payment is pending approval in Google Play. Premium activates after approval.');setBusy(false);busyRef.current=false}return}if(!target||accountRef.current!==target||!purchase.purchaseToken||verifying.current.has(purchase.purchaseToken))return;verifying.current.add(purchase.purchaseToken);try{const next=await verifyPremiumPurchase(purchase.purchaseToken);if(accountRef.current!==target)return;revision.current++;setStatus(next);setOwner(target);if(next.active)await sdk.current?.finishTransaction({purchase,isConsumable:false});setError('')}catch(err){if(accountRef.current===target)setError(getAPIErrorMessage(err))}finally{verifying.current.delete(purchase.purchaseToken);if(accountRef.current===target){busyRef.current=false;setBusy(false)}}},[account]);
+ const verify=useCallback(async(purchase:Purchase)=>{const target=account;if(purchase.purchaseState==='pending'){if(accountRef.current===target){setError('Payment is pending approval in Google Play. Premium activates after approval.');setBusy(false);busyRef.current=false}return}if(!target||accountRef.current!==target||!purchase.purchaseToken||verifying.current.has(purchase.purchaseToken))return;verifying.current.add(purchase.purchaseToken);try{const next=await verifyPremiumPurchase(purchase.purchaseToken);if(accountRef.current!==target)return;revision.current++;setStatus(next);setOwner(target);if(next.active){
+ await sdk.current?.finishTransaction({purchase,isConsumable:false});
+ if(accountRef.current===target) setPurchaseVersion(v=>v+1);
+ }setError('')}catch(err){if(accountRef.current===target)setError(getAPIErrorMessage(err))}finally{verifying.current.delete(purchase.purchaseToken);if(accountRef.current===target){busyRef.current=false;setBusy(false)}}},[account]);
  useEffect(()=>{let alive=true;setStatus(null);setOwner('');setConfig(null);configOwner.current='';setProducts([]);setNativeAvailable(false);setError('');setBusy(false);busyRef.current=false;verifying.current.clear();void refresh();
  let success:{remove:()=>void}|undefined,failure:{remove:()=>void}|undefined;
  if(account&&Platform.OS==='android'){void(async()=>{try{const billing:Billing=require('expo-iap');if(!alive)return;sdk.current=billing;success=billing.purchaseUpdatedListener(purchase=>{if(alive)void verify(purchase)});failure=billing.purchaseErrorListener(err=>{if(alive){setError(err.code==='user-cancelled'?'':err.message);setBusy(false);busyRef.current=false}});await billing.initConnection();if(alive)setNativeAvailable(true)}catch{if(alive){sdk.current=null;setNativeAvailable(false)}}})()}
@@ -32,6 +36,6 @@ export function PremiumProvider({children}:PropsWithChildren){
      owner: Number(account), checked: Date.now(), until: Date.parse(status.expires_at)
    } : null).catch(() => {});
  }, [account, owner, status, active]);
- return <Context.Provider value={{active,status:owner===account?status:null,config,products,busy,error,refresh,buy,restore,nativeAvailable}}>{children}</Context.Provider>;
+ return <Context.Provider value={{purchaseVersion,active,status:owner===account?status:null,config,products,busy,error,refresh,buy,restore,nativeAvailable}}>{children}</Context.Provider>;
 }
 export function usePremium(){const value=useContext(Context);if(!value)throw Error('PremiumProvider is missing');return value}
