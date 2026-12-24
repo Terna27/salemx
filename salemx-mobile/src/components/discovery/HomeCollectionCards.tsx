@@ -24,22 +24,26 @@ export const homeCollections = {
 export type HomeCollection = keyof typeof homeCollections;
 
 type Props = {
+  showTrending: boolean;
   onOpen: (collection: HomeCollection) => void;
   onLikedSongs: () => void;
   onPlaylists: () => void;
 };
 
 export function HomeCollectionCards({
+  showTrending,
   onOpen,
   onLikedSongs,
   onPlaylists,
 }: Props) {
   const cards = [
-    ...Object.entries(homeCollections).map(([key, value]) => ({
-      ...value,
-      key,
-      onPress: () => onOpen(key as HomeCollection),
-    })),
+    ...Object.entries(homeCollections)
+      .filter(([key]) => showTrending || key !== "trending")
+      .map(([key, value]) => ({
+        ...value,
+        key,
+        onPress: () => onOpen(key as HomeCollection),
+      })),
     {
       key: "playlists",
       title: "My Playlists",

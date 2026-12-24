@@ -206,7 +206,9 @@ test("wires Create Reel with this song into Now Playing, Music Home overflow men
   assert.ok(trackActionsModal.includes("playback.pause()"));
 
   assert.ok(homeScreen.includes("TrackActionsModal"));
-  assert.ok(homeScreen.includes("onMorePress={() => setMenuTrack(item.music)}"));
+  assert.ok(homeScreen.includes("onMorePress={() => setMenuTrack(track)}"));
+  assert.match(homeScreen, /renderTrackRow\(\s*"recently-played",[^)]*listeningHistory\.map/);
+  assert.match(homeScreen, /renderTrackRow\(\s*"trending",[^)]*discovery\.trending_tracks/);
   assert.ok(homeScreen.includes("onSongMorePress={(entry) => setMenuTrack(entry.track)}"));
   assert.ok(trackCard.includes("onMorePress"));
   assert.ok(chartsRows.includes("onMorePress"));
