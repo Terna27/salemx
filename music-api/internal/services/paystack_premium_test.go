@@ -38,6 +38,7 @@ func TestPaystackSignatureAndCalendar(t *testing.T) {
 	}
 }
 func TestPaystackPaymentLedger(t *testing.T) {
+	t.Setenv("PAYSTACK_PREMIUM_TEST_USER_IDS", "7,8")
 	database := os.Getenv("PARTY_TEST_DATABASE_URL")
 	if database == "" {
 		t.Skip("test database not configured")
@@ -173,5 +174,31 @@ func TestPaystackPaymentLedger(t *testing.T) {
 	}
 	if calls < 5 {
 		t.Fatal("payments not verified server-side")
+	}
+}
+
+func TestPremiumSandboxAccountIsolation(t *testing.T) {
+	s := &PaystackPremiumService{Secret: "sk_test_example", Enabled: true, Monthly: 100, Annual: 1000, Currency: "NGN", Callback: "https://example.com/premium"}
+	t.Setenv("PAYSTACK_PREMIUM_TEST_USER_IDS", "")
+	if s.AccountAllowed(7) {
+		t.Fatal("empty allowlist must deny sandbox access")
+	}
+	t.Setenv("PAYSTACK_PREMIUM_TEST_USER_IDS", " 7, 80,invalid,0,-1,*")
+	if !s.AccountAllowed(7) || !s.AccountAllowed(80) || s.AccountAllowed(8) || s.AccountAllowed(0) || s.AccountAllowed(-1) {
+		t.Fatal("expected exact positive account IDs")
+	}
+	ctx := context.Background()
+	if _, _, err := s.Initialize(ctx, 8, "monthly"); err != ErrPremiumInvalid {
+		t.Fatal("checkout should be blocked before creating an order")
+	}
+	if err := s.Verify(ctx, 8, "example"); err != ErrPremiumInvalid {
+		t.Fatal("verification should be blocked before calling Paystack")
+	}
+	if grant, err := s.Status(ctx, 8); err != nil || grant.Active || grant.State != "FREE" {
+		t.Fatal("test order cannot unlock an unlisted account")
+	}
+	s.Secret = "sk_live_example"
+	if !s.AccountAllowed(8) || PremiumAccountAllowed("unknown", 8) {
+		t.Fatal("unexpected live or unknown domain handling")
 	}
 }

@@ -46,6 +46,30 @@ func (s *PaystackPremiumService) domain() string {
 	}
 	return "test"
 }
+// PremiumAccountAllowed limits sandbox purchases and entitlements to explicit user IDs.
+// Live subscriptions do not depend on the test list.
+func PremiumAccountAllowed(domain string, user int) bool {
+	if user <= 0 {
+		return false
+	}
+	switch domain {
+	case "live":
+		return true
+	case "test":
+		for _, raw := range strings.Split(os.Getenv("PAYSTACK_PREMIUM_TEST_USER_IDS"), ",") {
+			if strings.TrimSpace(raw) == strconv.Itoa(user) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *PaystackPremiumService) AccountAllowed(user int) bool {
+	return (strings.HasPrefix(s.Secret, "sk_test_") || strings.HasPrefix(s.Secret, "sk_live_")) &&
+		PremiumAccountAllowed(s.domain(), user)
+}
+
 func (s *PaystackPremiumService) Ready() bool {
 	u, err := url.Parse(s.Callback)
 	return s.Enabled && (strings.HasPrefix(s.Secret, "sk_test_") || strings.HasPrefix(s.Secret, "sk_live_")) && s.Monthly > 0 && s.Annual > 0 && len(s.Currency) == 3 && err == nil && u.Scheme == "https" && u.Host != ""
@@ -79,6 +103,9 @@ func (s *PaystackPremiumService) call(ctx context.Context, method, path string, 
 	return nil
 }
 func (s *PaystackPremiumService) Initialize(ctx context.Context, user int, period string) (string, string, error) {
+	if !s.AccountAllowed(user) {
+		return "", "", ErrPremiumInvalid
+	}
 	if !s.Ready() {
 		return "", "", ErrPremiumUnavailable
 	}
@@ -205,6 +232,9 @@ func (s *PaystackPremiumService) rebuild(ctx context.Context, tx pgx.Tx, user in
 	return nil
 }
 func (s *PaystackPremiumService) Verify(ctx context.Context, user int, reference string) error {
+	if !s.AccountAllowed(user) {
+		return ErrPremiumInvalid
+	}
 	data, err := s.verifiedTransaction(ctx, reference)
 	if err != nil {
 		return err
@@ -248,6 +278,9 @@ func (s *PaystackPremiumService) Verify(ctx context.Context, user int, reference
 	return tx.Commit(ctx)
 }
 func (s *PaystackPremiumService) Status(ctx context.Context, user int) (PremiumStatus, error) {
+	if !s.AccountAllowed(user) {
+		return PremiumStatus{State: "FREE"}, nil
+	}
 	result := PremiumStatus{State: "FREE"}
 	var expires *time.Time
 	err := s.DB.QueryRow(ctx, `SELECT MAX(expires_at) FROM paystack_premium_orders WHERE user_id=$1 AND status='paid' AND domain=$2`, user, s.domain()).Scan(&expires)
@@ -304,6 +337,9 @@ func (s *PaystackPremiumService) Webhook(ctx context.Context, body []byte) error
 	}
 	switch event.Event {
 	case "charge.success":
+		if !s.AccountAllowed(user) {
+			return nil
+		}
 		return s.Verify(ctx, user, reference)
 	case "refund.processed", "charge.dispute.create":
 		tx, err := s.DB.Begin(ctx)

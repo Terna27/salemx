@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"music-api/internal/middleware"
+	"music-api/internal/services"
 	"net/http"
 )
 
@@ -64,10 +65,10 @@ func (s *AdPolicyStore) exclusions(ctx context.Context) (bool, []int64, error) {
 	err := s.DB.QueryRow(ctx, `SELECT enabled AND NOT EXISTS(
  SELECT 1 FROM premium_subscriptions WHERE user_id=$1 AND expires_at>now()
  AND subscription_state IN ('SUBSCRIPTION_STATE_ACTIVE','SUBSCRIPTION_STATE_IN_GRACE_PERIOD','SUBSCRIPTION_STATE_CANCELED')
- ) AND NOT EXISTS(SELECT 1 FROM paystack_premium_orders WHERE user_id=$1 AND domain=$2 AND status='paid' AND expires_at>now()),
+ ) AND NOT EXISTS(SELECT 1 FROM paystack_premium_orders WHERE $3::boolean AND user_id=$1 AND domain=$2 AND status='paid' AND expires_at>now()),
  ARRAY(SELECT campaign_id FROM ad_delivery_events e WHERE e.user_id=$1 AND event_type='impression' AND created_at>now()-interval '24 hours'
  GROUP BY campaign_id HAVING count(*)>=p.daily_limit OR max(created_at)>now()-make_interval(mins=>p.cooldown_minutes))
- FROM ad_policy p WHERE singleton`, id, s.Domain).Scan(&allowed, &excluded)
+ FROM ad_policy p WHERE singleton`, id, s.Domain, services.PremiumAccountAllowed(s.Domain, id)).Scan(&allowed, &excluded)
 	return allowed, excluded, err
 }
 
