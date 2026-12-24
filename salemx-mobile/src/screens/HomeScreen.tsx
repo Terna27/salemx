@@ -790,6 +790,51 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
   const indicatorActive = thresholdReached || isRefreshing;
 
+  function renderTrackRow(
+    id: string,
+    title: string,
+    subtitle: string,
+    tracks: MusicTrack[],
+    onViewAll: () => void,
+  ) {
+    if (!tracks.length) return null;
+    return (
+      <>
+        <SectionHeader
+          title={title}
+          subtitle={subtitle}
+          actionLabel="View all"
+          onActionPress={onViewAll}
+        />
+        <HorizontalCarousel>
+          {(cardWidth) =>
+            tracks.map((track) => (
+              <TrackCard
+                key={track.id}
+                track={track}
+                width={cardWidth}
+                onMorePress={() => setMenuTrack(track)}
+                onPress={() => {
+                  if (authStatus !== "authenticated") {
+                    navigation.navigate("LoginGate", {
+                      message: "Sign in to play music on Salem-X.",
+                    });
+                    return;
+                  }
+                  playTrackQueue({
+                    track,
+                    queue: tracks,
+                    source: { type: "home", id, title },
+                  });
+                }}
+              />
+            ))
+          }
+        </HorizontalCarousel>
+      </>
+    );
+  }
+
   return (
     <View
       {...pullPanResponder.panHandlers}
@@ -977,50 +1022,21 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           </View>
         )}
 
-        {/* RECENTLY PLAYED SECTION */}
-        {listeningHistory.length > 0 ? (
-          <>
-            <SectionHeader
-              title="Recently played"
-              subtitle="Pick up from your listening history"
-              actionLabel="View all"
-              onActionPress={() => navigation.navigate("RecentlyPlayed")}
-            />
+        {renderTrackRow(
+          "recently-played",
+          "Recently played",
+          "Pick up from your listening history",
+          listeningHistory.map((item) => item.music),
+          () => navigation.navigate("RecentlyPlayed"),
+        )}
 
-            <HorizontalCarousel>
-              {(cardWidth) =>
-                listeningHistory.map((item) => (
-                  <TrackCard
-                    key={item.music.id}
-                    track={item.music}
-                    width={cardWidth}
-                    onMorePress={() => setMenuTrack(item.music)}
-                    onPress={() => {
-                      if (authStatus !== "authenticated") {
-                        navigation.navigate("LoginGate", {
-                          message: "Sign in to play music on Salem-X.",
-                        });
-                        return;
-                      }
-
-                      playTrackQueue({
-                        track: item.music,
-                        queue: listeningHistory.map(
-                          (historyItem) => historyItem.music,
-                        ),
-                        source: {
-                          type: "home",
-                          id: "recently-played",
-                          title: "Recently played",
-                        },
-                      });
-                    }}
-                  />
-                ))
-              }
-            </HorizontalCarousel>
-          </>
-        ) : null}
+        {renderTrackRow(
+          "trending",
+          "Trending now",
+          "What listeners are playing",
+          discovery.trending_tracks,
+          () => navigation.navigate("HomeCollection", { collection: "trending" }),
+        )}
 
         {adsAllowed && bannerBatch && bannerBatch.ads.length > 0 && (
           <View style={styles.bannerRow}>
@@ -1030,6 +1046,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
         {/* HOME COLLECTIONS GRID */}
         <HomeCollectionCards
+          showTrending={discovery.trending_tracks.length === 0}
           onPlaylists={() => {
             if (authStatus !== "authenticated") {
               navigation.navigate("LoginGate", {
