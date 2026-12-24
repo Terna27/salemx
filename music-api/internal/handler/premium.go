@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"music-api/internal/middleware"
 	"music-api/internal/services"
 	"net/http"
+	"strconv"
+	"time"
 )
 
 type PremiumHandler struct{ Service *services.PremiumService }
@@ -61,4 +64,22 @@ func (h *PremiumHandler) Verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, 200, result)
+}
+
+// AdminStatus is mounted behind JWTAuth and RequireAdmin. Never return purchase credentials.
+func (h *PremiumHandler) AdminStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil || id <= 0 {
+		WriteError(w, 400, "INVALID_USER", "Invalid user ID.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	result, err := h.Service.Status(ctx, id)
+	if err != nil {
+		premiumError(w, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, result)
 }

@@ -1,3 +1,4 @@
+import { savePass } from "./offlineMusic";
 import * as SecureStore from "expo-secure-store";
 
 const REFRESH_TOKEN_KEY = "salemx.auth.refresh_token";
@@ -17,5 +18,6 @@ export async function storeRefreshToken(refreshToken: string) {
 }
 
 export async function clearStoredRefreshToken() {
+  await savePass(null).catch(() => {});
   await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
 }

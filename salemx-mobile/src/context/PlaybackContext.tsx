@@ -1,3 +1,4 @@
+import { streamQuality } from "../utils/premiumAccess";
 import { recordMusicSkip } from "../utils/madeForYou";
 import { AudioAdBanner } from "../components/playback/AudioAdBanner";
 import { Linking } from "react-native";
@@ -212,6 +213,8 @@ function normalizePlaybackRequest(request: PlaybackRequest): PlaybackRequest {
 export function PlaybackProvider({ children }: PropsWithChildren) {
   const { status: authStatus, user } = useAuth();
   const { active: premiumActive, status: premiumStatus } = usePremium();
+  const premiumAccess = useRef(premiumActive);
+  premiumAccess.current = premiumActive;
   const premiumStatusKnown = premiumStatus !== null;
 
   const previousAuthStatusRef = useRef(authStatus);
@@ -235,13 +238,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
   const [crossfadeSeconds,setCrossfadeValue]=useState(0);const [crossfadeActive,setCrossfadeActive]=useState(false);
   const crossfadeTouched=useRef(false);const fadeTimer=useRef<ReturnType<typeof setInterval>|null>(null);
   const fadeRunning=useRef(false);const preparedFade=useRef<{key:string;index:number;slot:number;at:number;track:MusicTrack;selection:SelectedMusicStream}|null>(null);const failedFade=useRef('');const fadeBlockedUntil=useRef(0);
-  const [musicQuality, setMusicQualityState] = useState<MusicQuality>(DEFAULT_MUSIC_QUALITY);
+  const [preference, setMusicQualityState] = useState<MusicQuality>(DEFAULT_MUSIC_QUALITY);
+  const musicQuality = streamQuality(premiumActive, preference);
   const musicQualityRef = useRef<MusicQuality>(DEFAULT_MUSIC_QUALITY);
   const musicQualityTouchedRef = useRef(false);
   const musicQualityPromiseRef = useRef<Promise<MusicQuality> | null>(null);
   const failedDataSaverByTrackRef = useRef<Map<number, string>>(new Map());
   const activeStreamSelectionRef = useRef<SelectedMusicStream | null>(null);
   const setMusicQuality = useCallback((quality: MusicQuality) => {
+    if (quality === "standard" && !premiumAccess.current) return;
     const normalized = normalizeMusicQuality(quality);
     musicQualityTouchedRef.current = true;
     musicQualityRef.current = normalized;
@@ -681,7 +686,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     (track: MusicTrack, startPositionSeconds = 0) => {
       const selection = selectMusicStream(
         track,
-        musicQualityRef.current,
+        streamQuality(premiumAccess.current, musicQualityRef.current),
         failedDataSaverByTrackRef.current,
       );
       activeStreamSelectionRef.current = selection;
@@ -1791,7 +1796,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     if (changed) {
       invalidateRadio();
       player.pause();
-      player.replace({ uri: track.audio_url });
+      player.replace({ uri: selectMusicStream(track, streamQuality(premiumAccess.current, musicQualityRef.current), failedDataSaverByTrackRef.current).url });
       partyTrackRef.current = key;
       setCurrentTrack(track);setCurrentPodcast(null);setCurrentEpisode(null);setPodcastQueue([]);
       setPlayableKind('music');setQueue([...target.queue]);setCurrentIndex(target.index);
@@ -2060,7 +2065,7 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
         }
         const restoredSelection = selectMusicStream(
           snapshot.track,
-          musicQualityRef.current,
+          streamQuality(premiumAccess.current, musicQualityRef.current),
           failedDataSaverByTrackRef.current,
         );
         activeStreamSelectionRef.current = restoredSelection;

@@ -1752,6 +1752,15 @@ export async function getAdminUsers(
   });
 }
 
+export function getAdminPremium(token: string, id: number) {
+  return request<{
+    active: boolean
+    provider: string
+    expires_at: string | null
+    auto_renew: boolean
+  }>(`/admin/users/${id}/premium`, { headers: authHeaders(token) })
+}
+
 export async function getAdminUser(
   token: string,
   userID: number,

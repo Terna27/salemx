@@ -329,5 +329,5 @@ func (s *PaystackPremiumService) Webhook(ctx context.Context, body []byte) error
 	return nil
 }
 func (s *PaystackPremiumService) Prices() map[string]any {
-	return map[string]any{"enabled": s.Ready(), "currency": s.Currency, "monthly_amount": s.Monthly, "annual_amount": s.Annual, "renewal": "manual", "description": fmt.Sprintf("Monthly or annual Premium, paid upfront in %s. No automatic debit.", s.Currency)}
+	return map[string]any{"enabled": s.Ready(), "mode": s.domain(), "currency": s.Currency, "monthly_amount": s.Monthly, "annual_amount": s.Annual, "renewal": "manual", "description": fmt.Sprintf("Monthly or annual Premium, paid upfront in %s. No automatic debit.", s.Currency)}
 }

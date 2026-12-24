@@ -142,9 +142,9 @@ test("Settings and Now Playing screens expose Music quality and explain fallback
   );
 
   for (const source of [profileSource, nowPlayingSource]) {
-    assert.match(source, /Standard/);
+    assert.match(source, /High · Premium/);
     assert.match(source, /Data Saver/);
     assert.match(source, /Applies from the next track so the current song keeps playing/);
-    assert.match(source, /Songs\s+without a smaller version use Standard/);
+    assert.match(source, /Songs without a smaller version use the original/);
   }
 });
