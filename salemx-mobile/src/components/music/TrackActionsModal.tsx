@@ -1,3 +1,6 @@
+import { Platform } from "react-native";
+import { usePremium } from "../../context/PremiumContext";
+import { downloadSong } from "../../storage/offlineMusic";
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -22,6 +25,7 @@ import {SongShareCode} from './SongShareCode';
 type Props={visible:boolean;track:MusicTrack|null;actions?:TrackAction[];busyAction?:TrackActionID|null;error?:string;onAction?:(action:TrackAction,track:MusicTrack)=>void;onClose:()=>void;onRemoveFromPlaylist?:()=>void};
 export function TrackActionsModal(props:Props){const {user}=useAuth();return <SongActionMenu key={`${user?.id??'guest'}:${props.track?.id??'none'}`} {...props}/>;}
 function SongActionMenu({visible,track,actions=[],busyAction=null,error='',onAction,onClose,onRemoveFromPlaylist}:Props){
+ const premium=usePremium();
  const playback=usePlayback(),auth=useAuth(),navigation=useNavigation<NativeStackNavigationProp<RootStackParamList>>();const liked=useLikedMusic(visible&&auth.status==='authenticated');const {height}=useWindowDimensions();const insets=useSafeAreaInsets();
  const [page,setPage]=useState<'menu'|'playlists'|'connections'|'credits'|'code'>('menu'),[playlists,setPlaylists]=useState<Playlist[]>([]),[related,setRelated]=useState<MusicTrack[]>([]),[excluded,setExcluded]=useState(false),[busy,setBusy]=useState(false),[localError,setError]=useState('');const generation=useRef(0),controller=useRef<AbortController|null>(null),working=useRef(false);
  useEffect(()=>{if(visible&&auth.status==='authenticated')void liked.refresh?.()},[auth.user?.id]);
@@ -37,6 +41,14 @@ function SongActionMenu({visible,track,actions=[],busyAction=null,error='',onAct
  <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:12}}>{page!=='menu'&&item('Back to song menu','arrow-back',()=>{controller.current?.abort();setPage('menu')})}
  {page==='menu'?<>
  {item(liked.isLiked(selected.id)?'Remove from Liked Songs':'Add to Liked Songs',liked.isLiked(selected.id)?'heart':'heart-outline',()=>authenticated(()=>void run(async()=>{if(liked.isLiked(selected.id))await liked.unlike(selected.id);else await liked.like(selected.id)})),liked.loading)}
+ {Platform.OS !== 'web' && item(premium.active ? 'Download for offline listening' : 'Download · Premium','download-outline',()=>authenticated(()=>{
+   if (!premium.active || !auth.user) { close(); navigation.navigate('Premium'); return; }
+   const owner = auth.user.id;
+   void run(async signal => {
+     await downloadSong(owner, selected);
+     if (current(signal)) { close(); navigation.navigate('Premium'); }
+   });
+ }))}
  {item('Add to playlist','add-circle-outline',()=>authenticated(()=>void run(async signal=>{const values=await getMyPlaylists();if(current(signal)){setPlaylists(values);setPage('playlists')}})))}
  {item('Play next','play-forward-outline',()=>authenticated(()=>{playback.enqueueTrack(selected,true);close()}),playback.partyMode||!selected.audio_url?.trim())}
  {item('Add to Queue','list-outline',()=>authenticated(()=>{playback.enqueueTrack(selected);close()}),playback.partyMode||!selected.audio_url?.trim())}

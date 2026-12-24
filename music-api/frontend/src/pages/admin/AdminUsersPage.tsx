@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext'
 import {
   deleteAdminUser,
   getAdminUser,
+  getAdminPremium,
   getAdminUsers,
   restoreAdminUser,
   setAdminUserRole,
@@ -755,6 +756,7 @@ function AdminUsersPage() {
               !detailError &&
               detail && (
                 <>
+                  {token && <PremiumLookup key={selectedUserID} id={selectedUserID} token={token} />}
                   <dl className="admin-detail-grid">
                     <div>
                       <dt>Name</dt>
@@ -895,3 +897,30 @@ function AdminUsersPage() {
 }
 
 export default AdminUsersPage
+
+function PremiumLookup({ id, token }: { id: number, token: string }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  async function check() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const plan = await getAdminPremium(token, id)
+      const provider = plan.provider === 'paystack' ? 'Paystack' : 'Google Play'
+      const until = plan.expires_at ? new Date(plan.expires_at).toLocaleString() : 'Unknown'
+      setMessage(plan.active
+        ? [provider, 'Premium until ' + until, plan.auto_renew ? 'Auto-renew on' : 'Auto-renew off'].join(' · ')
+        : 'No active Premium subscription')
+    } catch {
+      setMessage('Unable to verify Premium. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <div>
+    <button type="button" disabled={busy} onClick={check}>
+      {busy ? 'Checking…' : 'Check Premium status'}
+    </button>
+    <p role="status">{message}</p>
+  </div>
+}

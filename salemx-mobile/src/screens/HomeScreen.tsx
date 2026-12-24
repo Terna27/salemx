@@ -1000,7 +1000,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.premiumPillText}>✦ Premium</Text>
+            <Text style={styles.premiumPillText}>{active ? '✦ Premium active' : '✦ Premium'}</Text>
           </Pressable>
         </View>
 

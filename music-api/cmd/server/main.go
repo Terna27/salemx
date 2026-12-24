@@ -2693,6 +2693,10 @@ func main() {
 		),
 	)
 
+	mux.Handle("GET /api/v1/admin/users/{id}/premium",
+		middleware.JWTAuth(jwtService, middleware.RequireAdmin(userRepo, http.HandlerFunc(premium.AdminStatus))),
+	)
+
 	mux.Handle(
 		"GET /api/v1/admin/users/{id}",
 		middleware.JWTAuth(

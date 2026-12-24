@@ -35,6 +35,10 @@ func (h *PaystackPremiumHandler) Initialize(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
+	if !h.Service.AccountAllowed(user) {
+		WriteError(w, 403, "PREMIUM_RESTRICTED", "Premium checkout is unavailable for this account.")
+		return
+	}
 	var body struct {
 		Period string `json:"period"`
 	}
@@ -62,6 +66,10 @@ func (h *PaystackPremiumHandler) Initialize(w http.ResponseWriter, r *http.Reque
 func (h *PaystackPremiumHandler) Verify(w http.ResponseWriter, r *http.Request) {
 	user, ok := premiumUser(w, r)
 	if !ok {
+		return
+	}
+	if !h.Service.AccountAllowed(user) {
+		WriteError(w, 403, "PREMIUM_RESTRICTED", "Premium checkout is unavailable for this account.")
 		return
 	}
 	var body struct {

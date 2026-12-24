@@ -1,3 +1,4 @@
+import { readPass, savePass } from "../storage/offlineMusic";
 import {
   createContext,
   type PropsWithChildren,
@@ -42,6 +43,7 @@ export class EmailVerificationRequiredError extends Error {
 }
 
 type AuthContextValue = {
+  offlineOwner?: number;
   status: AuthStatus;
   user: AuthUser | null;
   artist: AuthArtist | null;
@@ -55,6 +57,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: PropsWithChildren) {
+  const [offlineOwner, setOfflineOwner] = useState<number>();
   const [status, setStatus] = useState<AuthStatus>("restoring");
 
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -76,6 +79,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setUser(null);
     setArtist(null);
 
+    setOfflineOwner(undefined);
     await clearStoredRefreshToken();
 
     setStatus("unauthenticated");
@@ -94,6 +98,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         throw error;
       }
 
+      setOfflineOwner(undefined);
       setUser(me.user);
       setArtist(me.artist ?? null);
       setStatus("authenticated");
@@ -131,6 +136,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
         updateAccessToken(null);
         setUser(null);
         setArtist(null);
+        // Offline playback has no authenticated API privileges.
+        if (error instanceof APIError && error.status === 0 && await getStoredRefreshToken().catch(() => null)) {
+          const pass = await readPass().catch(() => null);
+          setOfflineOwner(pass?.owner);
+        }
         setStatus("unauthenticated");
       }
     }
@@ -146,6 +156,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
       // Persist the refresh credential before
       // exposing the authenticated app state.
+      setOfflineOwner(undefined);
+      await savePass(null).catch(() => {});
       await storeRefreshToken(response.refresh_token);
 
       try {
@@ -154,6 +166,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         // Do not retain a refresh credential if
         // the authenticated profile cannot be
         // established.
+        setOfflineOwner(undefined);
         await clearStoredRefreshToken();
 
         updateAccessToken(null);
@@ -181,11 +194,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
         allow_signup: allowSignup,
       });
 
+      setOfflineOwner(undefined);
+      await savePass(null).catch(() => {});
       await storeRefreshToken(response.refresh_token);
 
       try {
         await establishSession(response.access_token);
       } catch (error) {
+        setOfflineOwner(undefined);
         await clearStoredRefreshToken();
 
         updateAccessToken(null);
@@ -265,6 +281,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
+      offlineOwner,
       user,
       artist,
       accessToken,
@@ -275,6 +292,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }),
     [
       status,
+      offlineOwner,
       user,
       artist,
       accessToken,

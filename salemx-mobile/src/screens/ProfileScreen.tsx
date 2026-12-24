@@ -1,3 +1,4 @@
+import { usePremium } from "../context/PremiumContext";
 import { useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -43,6 +44,7 @@ function getRoleLabel(role?: string) {
 }
 
 export function ProfileScreen() {
+  const premium = usePremium();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const topPadding = useScreenTopSpacing();
@@ -108,7 +110,7 @@ export function ProfileScreen() {
     return (
       <View style={styles.centered}>
         <PlatformBrand compact />
-      <Pressable accessibilityRole="button" onPress={() => navigation.navigate("Premium")} style={{minHeight:48,padding:12,backgroundColor:colors.nightshade,borderRadius:10,marginVertical:12}}><Text style={{color:colors.primaryOrange,fontWeight:"800"}}>✦ Premium · Plans and subscription</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => navigation.navigate("Premium")} style={{minHeight:48,padding:12,backgroundColor:colors.nightshade,borderRadius:10,marginVertical:12}}><Text style={{color:colors.primaryOrange,fontWeight:"800"}}>{premium.active ? '✦ Premium active · Downloads' : '✦ Premium · Plans and subscription'}</Text></Pressable>
 
 
         <Text style={styles.guestTitle}>Your Salem-X account</Text>
@@ -159,6 +161,9 @@ export function ProfileScreen() {
         />
       }
     >
+      <Pressable accessibilityRole="button" onPress={() => navigation.navigate("Premium")} style={{padding:14}}>
+        <Text style={{color:colors.primaryOrange,fontWeight:"800"}}>{premium.active ? "✦ Premium active · Downloads" : "✦ Explore Premium"}</Text>
+      </Pressable>
       <PlatformBrand compact />
 
 
@@ -315,7 +320,7 @@ export function ProfileScreen() {
           <View style={styles.qualityOptions}>
             {(
               [
-                { value: "standard", label: "Standard" },
+                { value: "standard", label: "High · Premium" },
                 { value: "data_saver", label: "Data Saver" },
               ] as const
             ).map((option) => {
@@ -326,7 +331,7 @@ export function ProfileScreen() {
                   accessibilityRole="radio"
                   accessibilityLabel={`Music quality ${option.label}`}
                   accessibilityState={{ checked: selected, selected }}
-                  onPress={() => setMusicQuality(option.value)}
+                  onPress={() => option.value === "standard" && !premium.active ? navigation.navigate("Premium") : setMusicQuality(option.value)}
                   style={({ pressed }) => [
                     styles.qualityPill,
                     selected && styles.qualityPillActive,
@@ -347,8 +352,7 @@ export function ProfileScreen() {
           </View>
 
           <Text style={styles.qualityCaption}>
-            Applies from the next track so the current song keeps playing. Songs
-            without a smaller version use Standard.
+            Applies from the next track so the current song keeps playing. High plays the original upload. Songs without a smaller version use the original.
           </Text>
         </View>
       </View>
