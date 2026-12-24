@@ -1,9 +1,13 @@
+import { getLikedMusic } from "../api/likes";
+import { getMusic } from "../api/music";
+import { excludedRecommendationIDs } from "../utils/recommendationPreferences";
+import { madeForYou, recentSkips, subscribeSkips } from "../utils/madeForYou";
 import { canServeAds } from "../utils/musicAudioAds";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   AccessibilityInfo,
@@ -216,9 +220,21 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
   const [discoveryError, setDiscoveryError] = useState("");
 
-  const [listeningHistory, setListeningHistory] = useState<
-    ListeningHistoryItem[]
-  >([]);
+  const owner = authStatus === "authenticated" ? user?.id : undefined;
+  const [refreshVersion, refreshPersonal] = useState(0);
+  const [historyData, setHistoryData] = useState<{owner: number; items: ListeningHistoryItem[]}>();
+  const [signals, setSignals] = useState<{
+    owner: number; likes: MusicTrack[]; catalog: MusicTrack[]; hidden: number[];
+  }>();
+  const listeningHistory = historyData && historyData.owner === owner ? historyData.items : [];
+  const skipped = useSyncExternalStore(subscribeSkips, () => recentSkips(owner));
+  const picks = useMemo(() => {
+    if (!signals || signals.owner !== owner || historyData?.owner !== owner) return [];
+    return madeForYou(
+      [...discovery.new_tracks, ...signals.catalog], historyData.items, signals.likes,
+      [...signals.hidden, ...(skipped ?? [])], discovery.trending_tracks,
+    );
+  }, [owner, signals, historyData, discovery, skipped]);
 
   const { active, status: premiumStatus } = usePremium();
   const adsAllowed = canServeAds(authStatus, active, premiumStatus !== null);
@@ -493,6 +509,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
 
     isRefreshingRef.current = true;
     setIsRefreshing(true);
+    refreshPersonal(v => v + 1);
     indicatorOpacity.stopAnimation();
     indicatorOpacity.setValue(1);
     indicatorOffsetY.stopAnimation();
@@ -648,31 +665,35 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loadListeningHistory = useCallback(async () => {
-    if (authStatus !== "authenticated") {
-      setListeningHistory([]);
+  useFocusEffect(useCallback(() => {
+    if (!owner) {
+      setHistoryData(undefined);
+      setSignals(undefined);
       return;
     }
+    let active = true;
+    // History stays available even when the extra requests fail or are slow.
+    void getListeningHistory({limit: 12, offset: 0}).catch(() => []).then(items => {
+      if (active) setHistoryData({owner, items: items ?? []});
+    });
+    void Promise.all([
+      getLikedMusic().catch(() => []),
+      getMusic({page: 1, limit: 50}).catch(() => []),
+      excludedRecommendationIDs(),
+    ]).then(([likes, catalog, hidden]) => {
+      if (active) setSignals({owner, likes: likes ?? [], catalog: catalog ?? [], hidden});
+    });
+    return () => { active = false; };
+  }, [owner, refreshVersion]));
 
-    try {
-      const history = await getListeningHistory({
-        limit: 12,
-        offset: 0,
-      });
-
-      setListeningHistory(history);
-    } catch {
-      // Personalized history must never
-      // make the public discovery Home fail.
-      setListeningHistory([]);
-    }
-  }, [authStatus]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadListeningHistory();
-    }, [loadListeningHistory]),
-  );
+  useEffect(() => {
+    if (!owner || menuTrack) return;
+    let active = true;
+    void excludedRecommendationIDs().then(hidden => {
+      if (active) setSignals(old => old?.owner === owner ? {...old, hidden} : old);
+    });
+    return () => { active = false; };
+  }, [menuTrack, owner]);
 
   const hasDiscovery =
     discovery.trending_tracks.length > 0 ||
@@ -795,7 +816,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
     title: string,
     subtitle: string,
     tracks: MusicTrack[],
-    onViewAll: () => void,
+    onViewAll?: () => void,
   ) {
     if (!tracks.length) return null;
     return (
@@ -803,7 +824,7 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
         <SectionHeader
           title={title}
           subtitle={subtitle}
-          actionLabel="View all"
+          actionLabel={onViewAll ? "View all" : undefined}
           onActionPress={onViewAll}
         />
         <HorizontalCarousel>
@@ -1042,6 +1063,13 @@ export function HomeScreen({ onOpenProfileMenu }: HomeScreenProps) {
           <View style={styles.bannerRow}>
             <MusicFeedAdBanner key={bannerBatch.id} ads={bannerBatch.ads} viewport={feedRef} />
           </View>
+        )}
+
+        {renderTrackRow(
+          "made-for-you",
+          "Made For You",
+          "More from artists and genres you enjoy",
+          picks,
         )}
 
         {/* HOME COLLECTIONS GRID */}

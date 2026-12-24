@@ -1,3 +1,4 @@
+import { recordMusicSkip } from "../utils/madeForYou";
 import { AudioAdBanner } from "../components/playback/AudioAdBanner";
 import { Linking } from "react-native";
 import { apiRequest as getAudioSettings } from "../api/client";
@@ -1281,9 +1282,15 @@ export function PlaybackProvider({ children }: PropsWithChildren) {
     if (playableKind === "podcast") {
       playPodcastQueueIndex(target);
     } else {
+      if (authStatus === "authenticated" && user?.id && currentTrack && target !== currentIndex) {
+        recordMusicSkip(user.id, currentTrack.id);
+      }
       playQueueIndex(target);
     }
   }, [
+    user?.id,
+    authStatus,
+    currentTrack,
     currentIndex,
     playableKind,
     playPodcastQueueIndex,
