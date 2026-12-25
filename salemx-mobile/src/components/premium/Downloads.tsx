@@ -77,12 +77,12 @@ function SavedSongs({owner, allowed}: {owner:number; allowed:boolean}) {
           await removeSong(owner,song.id);
           setSongs(old => old.filter(item => item.id !== song.id));
         } catch { setError("Could not remove download."); }
-      }}><Text style={{color:colors.primaryOrange}}>Remove</Text></Pressable>
+      }}><Text style={{color:colors.accentTurquoise}}>Remove</Text></Pressable>
     </View>)}
   </View>;
 }
 const styles = StyleSheet.create({
   title:{color:colors.textPrimary,fontWeight:"700",fontSize:16},
   copy:{color:colors.textSecondary,lineHeight:20},
-  row:{flexDirection:"row",alignItems:"center",backgroundColor:colors.nightshade,borderRadius:12},
+  row:{flexDirection:"row",alignItems:"center",backgroundColor:colors.cardGraphite,borderRadius:12},
 });

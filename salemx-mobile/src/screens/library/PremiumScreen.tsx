@@ -31,15 +31,15 @@ export function PremiumScreen() {
    if (google && initialPurchase.current !== null && premium.purchaseVersion > initialPurchase.current) goHome();
  },[google,premium.purchaseVersion]);
  const member = premium.active;
- return <Screen>
-  <LinearGradient colors={['#321833','#772836','#e55629']} start={{x:0,y:0}} end={{x:1,y:1}} style={hero.panel}>
+ return <Screen backgroundColor={colors.darkCharcoal}>
+  <LinearGradient colors={[colors.cardGraphite,colors.cardGraphiteElevated,colors.cardGraphiteSubtle]} start={{x:0,y:0}} end={{x:1,y:1}} style={hero.panel}>
     <View pointerEvents="none" accessible={false} style={hero.vinyl}>
       {Array.from({length:17},(_,i)=><View key={i} style={[hero.groove,{width:218-i*8,height:218-i*8}]}/>)}
-      <LinearGradient colors={['#ffce76','#ff5427']} style={hero.label}>
-        <View style={{width:12,height:12,borderRadius:6,backgroundColor:'#180f19'}}/>
+      <LinearGradient colors={[colors.accentTurquoise,colors.accentCyan]} style={hero.label}>
+        <View style={{width:12,height:12,borderRadius:6,backgroundColor:colors.darkCharcoal}}/>
       </LinearGradient>
     </View>
-    <Text style={hero.word}>Salem<Text style={{color:'#ff9861'}}>X</Text>   /   PREMIUM</Text>
+    <Text style={hero.word}>Salem<Text style={{color:colors.accentTurquoise}}>X</Text>   /   PREMIUM</Text>
     <Text style={hero.head}>{member?'Premium\nis yours.':'More music.\nZero ads.'}</Text>
     {member && premium.status?.expires_at ?
       <Text style={hero.sub}>{google?'Google Play':'Paystack'} · {premium.status.auto_renew?'Renews':'Valid until'} {new Date(premium.status.expires_at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</Text>
@@ -48,9 +48,9 @@ export function PremiumScreen() {
   <View style={hero.benefits}>
     {([['headset-outline','Ad-free music and Reels'],['cloud-download-outline','Offline listening on mobile'],['pulse-outline','Original audio quality']] as const).map(([icon,label])=>
       <View style={hero.row} key={label}>
-        <Ionicons name={icon} size={21} color="#ffac74"/>
+        <Ionicons name={icon} size={21} color={colors.accentTurquoise}/>
         <Text style={hero.benefit}>{label}</Text>
-        <Ionicons name="checkmark" size={18} color="#9fe6c8"/>
+        <Ionicons name="checkmark" size={18} color={colors.accentTurquoise}/>
       </View>)}
   </View>
   {Platform.OS !== "web" && (member || !!auth.offlineOwner || !premium.status) && <Downloads />}
@@ -73,19 +73,19 @@ export function PremiumScreen() {
       <Text style={styles.copy}>Prepaid access. Renew manually through Paystack.</Text>}
  {Platform.OS !== "web" && !member && !!premium.status && <Downloads />}
  <Pressable accessibilityRole="button" disabled={premium.busy} style={styles.button} onPress={()=>void premium.refresh()}><Text style={styles.accent}>Refresh status</Text></Pressable>
- </>}{premium.busy&&<ActivityIndicator color={colors.primaryOrange}/>} {!!premium.error&&<Text accessibilityRole="alert" style={styles.error}>{premium.error}</Text>}
+ </>}{premium.busy&&<ActivityIndicator color={colors.accentTurquoise}/>} {!!premium.error&&<Text accessibilityRole="alert" style={styles.error}>{premium.error}</Text>}
  </Screen>}
-const styles=StyleSheet.create({title:{color:colors.textPrimary,fontSize:22,fontWeight:'800'},copy:{color:colors.textSecondary,lineHeight:21,marginVertical:8},card:{backgroundColor:colors.nightshade,padding:16,borderRadius:10,marginVertical:10},button:{backgroundColor:colors.surfaceElevated,borderRadius:10,padding:12,minHeight:44,justifyContent:'center',marginVertical:6},accent:{color:colors.primaryOrange,fontWeight:'700'},error:{color:colors.error}});
+const styles=StyleSheet.create({title:{color:colors.textPrimary,fontSize:22,fontWeight:'800'},copy:{color:colors.textSecondary,lineHeight:21,marginVertical:8},card:{backgroundColor:colors.cardGraphite,padding:16,borderRadius:10,marginVertical:10},button:{backgroundColor:colors.cardGraphiteElevated,borderRadius:10,padding:12,minHeight:44,justifyContent:'center',marginVertical:6},accent:{color:colors.accentTurquoise,fontWeight:'700'},error:{color:colors.error}});
 
 const hero=StyleSheet.create({
- panel:{padding:22,minHeight:205,borderRadius:24,overflow:'hidden',justifyContent:'space-between',gap:18,marginVertical:8},
- vinyl:{width:230,height:230,borderRadius:115,position:'absolute',right:-96,top:-14,alignItems:'center',justifyContent:'center',backgroundColor:'#110f19',transform:[{rotate:'-25deg'}]},
- groove:{position:'absolute',borderRadius:120,borderWidth:1,borderColor:'#35303b',borderTopColor:'#625265',borderBottomColor:'#51444f'},
+ panel:{borderWidth:1,borderColor:colors.cardBorderTurquoise,padding:22,minHeight:205,borderRadius:24,overflow:'hidden',justifyContent:'space-between',gap:18,marginVertical:8},
+ vinyl:{width:230,height:230,borderRadius:115,position:'absolute',right:-96,top:-14,alignItems:'center',justifyContent:'center',backgroundColor:colors.darkCharcoal,transform:[{rotate:'-25deg'}]},
+ groove:{position:'absolute',borderRadius:120,borderWidth:1,borderColor:colors.cardGraphite,borderTopColor:colors.cardBorderTurquoise,borderBottomColor:colors.accentCyanMuted},
  label:{height:72,width:72,borderRadius:36,alignItems:'center',justifyContent:'center'},
- word:{color:'white',fontWeight:'800',fontSize:12,letterSpacing:1.3},
- head:{fontWeight:'900',fontSize:35,lineHeight:38,letterSpacing:-1.4,color:'#fff9ed',textShadowColor:'#42151a',textShadowRadius:5},
- sub:{color:'#fff4e8',fontWeight:'600',fontSize:14},
+ word:{color:colors.textPrimary,fontWeight:'800',fontSize:12,letterSpacing:1.3},
+ head:{fontWeight:'900',fontSize:35,lineHeight:38,letterSpacing:-1.4,color:colors.textPrimary,textShadowColor:colors.darkCharcoal,textShadowRadius:5},
+ sub:{color:colors.textPrimary,fontWeight:'600',fontSize:14},
  benefits:{gap:13,paddingVertical:14,paddingHorizontal:6},
  row:{flexDirection:'row',alignItems:'center',gap:12},
- benefit:{color:'#f6f3fb',fontSize:15,fontWeight:'500',flex:1},
+ benefit:{color:colors.textPrimary,fontSize:15,fontWeight:'500',flex:1},
 });
