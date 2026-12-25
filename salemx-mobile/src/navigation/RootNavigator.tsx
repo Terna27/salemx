@@ -306,7 +306,7 @@ export function RootNavigator() {
       }}
     >
       <Stack.Screen name="SongQueue" component={SongQueueScreen} options={{headerShown:false,presentation:"transparentModal"}}/>
-      <Stack.Screen name="Premium" component={PremiumScreen} options={{title:"Premium"}}/>
+      <Stack.Screen name="Premium" component={PremiumScreen} options={{title:"Premium",headerStyle:{backgroundColor:colors.darkCharcoal},headerTintColor:colors.textPrimary,contentStyle:{backgroundColor:colors.darkCharcoal}}}/>
       <Stack.Screen
         name="MainTabs"
         options={{

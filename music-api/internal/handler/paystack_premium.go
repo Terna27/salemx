@@ -152,9 +152,9 @@ func (h *PaystackPremiumHandler) Page(w http.ResponseWriter, r *http.Request) {
 		const page = `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Return to SalemX</title><style nonce="NONCE_VALUE">
-body{background:#14111a;color:#fff5e6;font:16px system-ui;display:grid;place-items:center;min-height:95vh;text-align:center}
-main{max-width:25rem;padding:24px}b{color:#ff9567}p{line-height:1.6;color:#cabfce}
-a{display:inline-block;padding:16px 26px;background:#ff995e;color:#20121b;border-radius:40px;text-decoration:none;font-weight:750}
+body{background:#0E1015;color:#FFFFFF;font:16px system-ui;display:grid;place-items:center;min-height:95vh;text-align:center}
+main{max-width:25rem;padding:24px}b{color:#00F2FE}p{line-height:1.6;color:rgba(255,255,255,.65)}
+a{display:inline-block;padding:16px 26px;background:#00F2FE;color:#0E1015;border-radius:40px;text-decoration:none;font-weight:750}
 </style><main><b>SalemX Premium</b><h1>Back to your music</h1>
 <p>Open SalemX to verify your payment. If the app stays closed, switch back to Premium and tap Verify payment.</p>
 <a href="APP_TARGET">Return to SalemX</a></main>
