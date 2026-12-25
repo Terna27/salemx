@@ -7,7 +7,7 @@ import { useLibrary } from "../context/LibraryContext";
 import { usePlayer } from "../context/PlayerContext";
 
 import {
-  APP_DOWNLOAD_URL,
+  APP_APK_NAME, APP_RELEASE, APP_DOWNLOAD_URL,
   getDiscovery,
   getHeroArtists,
   getHomePromotions,
@@ -984,10 +984,10 @@ function HomePage() {
         <div className="topbar-actions">
           <a
             href={APP_DOWNLOAD_URL}
-            download="salemx-mobile-v1.0.3-arm64-release.apk"
+            download={APP_APK_NAME}
             className="download-topbar-button"
-            title="Download Salem-X Mobile v1.0.3 (arm64, 30.11 MB)"
-            aria-label="Download Salem-X Mobile v1.0.3 (arm64, 30.11 MB)"
+            title={`Download Salem-X Mobile ${APP_RELEASE}`}
+            aria-label={`Download Salem-X Mobile ${APP_RELEASE}`}
           >
             <svg
               viewBox="0 0 24 24"
