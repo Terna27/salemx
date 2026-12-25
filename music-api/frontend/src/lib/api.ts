@@ -143,14 +143,10 @@ type AdminCatalogArtworkResponse = {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api/v1";
 
-export const APP_DOWNLOAD_URL =
-  (import.meta.env.VITE_APP_DOWNLOAD_URL as string | undefined)?.trim() ||
-  (API_BASE_URL.startsWith("http://localhost") || API_BASE_URL.startsWith("http://127.0.0.1")
-    ? `${API_BASE_URL.replace(/\/api\/v1\/?$/, "")}/salemx.apk?v=1.0.3`
-    : "https://salemx.onrender.com/salemx.apk?v=1.0.3");
-
-export const APP_UNIVERSAL_DOWNLOAD_URL =
-  "https://media.salemx.com.ng/SalemX%20Public/mobile/salemx-mobile-v1.0.2-release.apk";
+// Keep the buttons, clipboard and printed QR codes on the same redirect.
+export const APP_DOWNLOAD_URL: string = "https://salemx.onrender.com/salemx.apk";
+export const APP_APK_NAME = "salemx-mobile.apk";
+export const APP_RELEASE = "Android";
 
 export type PublicPlatformSettings = {
   platform_name: string;

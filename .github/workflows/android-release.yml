@@ -1,0 +1,42 @@
+name: Publish SalemX Android
+on:
+  workflow_dispatch:
+    inputs:
+      apk:
+        description: Production Expo APK URL
+        required: true
+        default: https://expo.dev/artifacts/eas/DXGFaOje0qpyJ2NTu7noQI6uI24cEOQphQ5qY4jAPbs.apk
+      operation:
+        description: Verify first, publish after testing, or restore a previously published build
+        type: choice
+        options: [verify, publish, rollback]
+        default: verify
+permissions:
+  contents: read
+concurrency:
+  group: salemx-android-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: android-production
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify production APK
+        env:
+          APK_URL: ${{ inputs.apk }}
+        run: bash tools/android-release.sh verify
+      - name: Publish verified download
+        if: inputs.operation != 'verify'
+        env:
+          OPERATION: ${{ inputs.operation }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_PREFIX: ${{ vars.R2_PREFIX }}
+        run: bash tools/android-release.sh "$OPERATION"
