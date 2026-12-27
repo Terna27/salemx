@@ -10,7 +10,16 @@ verify)
   download "$APK_URL" app.apk
   tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
   "$tools/apksigner" verify --print-certs app.apk > signer
-  [[ $(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' signer) == f1147aa46ec2f15f0cfc3680d9a0c17f5a306a5bc5e2ae8db1f6ef12ea273d98 ]] || fail 'Unexpected APK signer'
+  # Build Tools 36 prints "Signer #1", 37 prints "V2 Signer:".
+  # Require every reported signing digest to match the pinned release key.
+  awk -v expected="f1147aa46ec2f15f0cfc3680d9a0c17f5a306a5bc5e2ae8db1f6ef12ea273d98" '
+    /certificate SHA-256 digest:/ {
+      if ($0 !~ /^(Signer #[0-9]+|V[0-9]+([.][0-9]+)? Signer:) certificate SHA-256 digest: [[:xdigit:]]+$/ ||
+          tolower($NF) != expected) bad=1
+      seen=1
+    }
+    END {exit (!seen || bad)}
+  ' signer || fail 'Unexpected or unrecognized APK signer'
   "$tools/aapt" dump badging app.apk > info
   grep -q "^package: name='com.salemx.music' " info || fail 'Wrong app ID'
   if grep -q '^application-debuggable' info; then fail 'Debug build rejected'; fi
